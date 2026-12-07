@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { api } from '../api/client'
 import type { Device, ServerStatus, Session, Goal, Message } from '../api/types'
 import { usePoll } from '../hooks/usePoll'
@@ -7,18 +8,25 @@ import { Card, CardHeading, Rule } from '../components/Card'
 import { Tag } from '../components/Tag'
 import { SessionCard } from '../components/SessionCard'
 import { GoalsCard } from '../components/GoalsCard'
-import { HelpBanner, RecentMessages } from '../components/HelpBanner'
+import { AskForHelp, HelpBanner, RecentMessages } from '../components/HelpBanner'
 import { todayISO } from '../lib'
 import { deviceTag } from '../lib'
+import { useSignedIn } from '../me'
 
 export function DashboardPage({ now }: { now: number }) {
+  const me = useSignedIn()
+  const today = todayISO()
+
+  // Goals are asked for by the browser's own date. Left to the server they came back
+  // for its UTC day, so in Bahrain a goal added just after midnight went missing.
+  const goalsToday = useCallback(() => api.goals(today), [today])
+
   const status = usePoll<ServerStatus>(api.status, 10000)
   const devices = usePoll<Device[]>(api.devices, 4000)
   const session = usePoll<Session | null>(api.currentSession, 5000)
-  const goals = usePoll<Goal[]>(api.goals, 15000)
+  const goals = usePoll<Goal[]>(goalsToday, 15000)
   const unread = usePoll<Message[]>(api.unreadMessages, 5000)
   const recent = usePoll<Message[]>(api.messages, 10000)
-  const today = todayISO()
 
   const feed = useLiveFeed({
     'session.started': session.refresh,
@@ -54,7 +62,7 @@ export function DashboardPage({ now }: { now: number }) {
         </Tag>
       </div>
 
-      <HelpBanner poll={unread} />
+      {me.role === 'student' ? <AskForHelp onSent={recent.refresh} /> : <HelpBanner poll={unread} />}
 
       <SessionCard poll={session} now={now} />
 
