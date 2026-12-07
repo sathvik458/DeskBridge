@@ -5,7 +5,6 @@ import type {
   Goal,
   Message,
   MessageKind,
-  Sender,
   SharedFile,
   IntegrityCheck,
   Shelf,
@@ -127,10 +126,11 @@ export const api = {
 
   messages: () => request<Message[]>('/api/messages'),
   unreadMessages: () => request<Message[]>('/api/messages/unread'),
-  sendMessage: (from: Sender, body: string, kind: MessageKind = 'message') =>
+  // Who sent it comes from the sign-in on the server, never from the body.
+  sendMessage: (body: string, kind: MessageKind = 'message') =>
     request<Message>('/api/messages', {
       method: 'POST',
-      body: JSON.stringify({ from, body, kind }),
+      body: JSON.stringify({ body, kind }),
     }),
   markMessageRead: (id: string) => request<Message>(`/api/messages/${id}/read`, { method: 'POST' }),
   markAllMessagesRead: () => request<{ marked: number }>('/api/messages/read', { method: 'POST' }),

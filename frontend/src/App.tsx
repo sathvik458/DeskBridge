@@ -19,11 +19,10 @@ import { InfoPage } from './pages/Info'
 import { NoticesPage } from './pages/Notices'
 import { useNotices } from './hooks/useNotices'
 import { useDesktopNotices } from './hooks/useDesktopNotices'
+import { MeContext } from './me'
 
 const pages = ['Dashboard', 'Notices', 'Study Sessions', 'Study Plan', 'Focus', 'Insights', 'Whiteboard', 'Files', 'Messages', 'Devices', 'Account', 'Info'] as const
 type Page = (typeof pages)[number]
-
-const planned = ['Settings']
 
 export function App() {
   const who = useMe()
@@ -51,7 +50,7 @@ export function App() {
   }
 
   return (
-    <>
+    <MeContext.Provider value={who.me}>
       <SketchFilters />
       <div className="shell">
         <aside className="sidebar stack" style={{ alignContent: 'start' }}>
@@ -74,13 +73,6 @@ export function App() {
                   >
                     {name}
                     {name === 'Notices' && waiting > 0 && <span className="mono"> ({waiting})</span>}
-                  </a>
-                </li>
-              ))}
-              {planned.map((name) => (
-                <li key={name}>
-                  <a href="#" aria-disabled="true" className="muted" onClick={(e) => e.preventDefault()}>
-                    {name}
                   </a>
                 </li>
               ))}
@@ -113,6 +105,6 @@ export function App() {
           {page === 'Info' && <InfoPage />}
         </main>
       </div>
-    </>
+    </MeContext.Provider>
   )
 }
