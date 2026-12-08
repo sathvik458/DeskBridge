@@ -20,14 +20,17 @@ export function SessionCard({ poll, now }: SessionCardProps) {
 
   const session = poll.data
 
-  const run = async (action: () => Promise<unknown>) => {
+  // Says whether it worked, so a failed save leaves the form as it was typed.
+  const run = async (action: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true)
     setProblem(null)
     try {
       await action()
       poll.refresh()
+      return true
     } catch (err) {
       setProblem(err instanceof Error ? err.message : 'that did not work')
+      return false
     } finally {
       setBusy(false)
     }
@@ -55,7 +58,8 @@ export function SessionCard({ poll, now }: SessionCardProps) {
           onSubmit={(event) => {
             event.preventDefault()
             if (subject.trim() === '') return
-            run(() => api.startSession(subject.trim(), topic.trim() || null)).then(() => {
+            run(() => api.startSession(subject.trim(), topic.trim() || null)).then((ok) => {
+              if (!ok) return
               setSubject('')
               setTopic('')
             })

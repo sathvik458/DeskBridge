@@ -20,14 +20,17 @@ export function GoalsCard({ poll, date, showDelete }: GoalsCardProps) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
 
-  const run = async (action: () => Promise<unknown>) => {
+  // Says whether it worked, so a failed save leaves the form as it was typed.
+  const run = async (action: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true)
     setProblem(null)
     try {
       await action()
       poll.refresh()
+      return true
     } catch (err) {
       setProblem(err instanceof Error ? err.message : 'that did not work')
+      return false
     } finally {
       setBusy(false)
     }
@@ -91,7 +94,8 @@ export function GoalsCard({ poll, date, showDelete }: GoalsCardProps) {
           const target = Number(minutes)
           if (subject.trim() === '' || !Number.isFinite(target) || target < 1) return
 
-          run(() => api.createGoal(subject.trim(), topic.trim() || null, target, date)).then(() => {
+          run(() => api.createGoal(subject.trim(), topic.trim() || null, target, date)).then((ok) => {
+            if (!ok) return
             setSubject('')
             setTopic('')
           })
