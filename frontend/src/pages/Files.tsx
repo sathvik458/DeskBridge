@@ -33,6 +33,7 @@ export function FilesPage() {
   const [problem, setProblem] = useState<string | null>(null)
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({})
   const picker = useRef<HTMLInputElement>(null)
+  const uploading = useRef(false)
 
   const send = async (chosen: File) => {
     const landing: Shelf = shelf === 'all' ? shelfFor(chosen.name) : shelf
@@ -53,10 +54,20 @@ export function FilesPage() {
     }
   }
 
+  // One batch at a time. A second drop used to start alongside the first, and both
+  // wrote to the same progress bar, so it jumped between files and then said "drag a
+  // file here" while the other one was still going. A ref, because two quick drops
+  // land before the "sending" state has re-rendered anything.
   const sendAll = async (list: FileList | null) => {
-    if (!list) return
-    for (const chosen of Array.from(list)) {
-      await send(chosen)
+    if (!list || uploading.current) return
+    uploading.current = true
+
+    try {
+      for (const chosen of Array.from(list)) {
+        await send(chosen)
+      }
+    } finally {
+      uploading.current = false
     }
   }
 
@@ -108,7 +119,9 @@ export function FilesPage() {
             setDropping(false)
             sendAll(event.dataTransfer.files)
           }}
-          onClick={() => picker.current?.click()}
+          onClick={() => {
+            if (sending === null) picker.current?.click()
+          }}
         >
           {sending === null ? (
             <>
