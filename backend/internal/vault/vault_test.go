@@ -316,3 +316,36 @@ func TestStoredOnAnEmptyVault(t *testing.T) {
 		t.Errorf("found %d blobs in a fresh vault", len(held))
 	}
 }
+
+func TestAppendBuildsABlobPieceByPiece(t *testing.T) {
+	v, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path, err := v.Begin("recording1")
+	if err != nil {
+		t.Fatalf("Begin() returned: %v", err)
+	}
+	if _, err := v.Begin("recording1"); err == nil {
+		t.Error("beginning the same blob twice was allowed")
+	}
+
+	for _, piece := range []string{"one ", "two ", "three"} {
+		if _, err := v.Append(path, strings.NewReader(piece), 100); err != nil {
+			t.Fatalf("Append(%q) returned: %v", piece, err)
+		}
+	}
+
+	// Too big: refused, and nothing of it is left behind.
+	if _, err := v.Append(path, strings.NewReader(strings.Repeat("x", 200)), 100); !errors.Is(err, ErrTooBig) {
+		t.Errorf("error = %v, want ErrTooBig", err)
+	}
+
+	f, _ := v.Read(path)
+	defer f.Close()
+	got, _ := io.ReadAll(f)
+	if string(got) != "one two three" {
+		t.Errorf("blob = %q", got)
+	}
+}

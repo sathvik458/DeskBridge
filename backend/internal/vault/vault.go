@@ -116,6 +116,64 @@ func (v *Vault) Keep(key string, src io.Reader, limit int64) (Receipt, error) {
 	}, nil
 }
 
+// Begin makes an empty blob for something that arrives in pieces, like a recording
+// sent from the browser every few seconds while the class runs.
+func (v *Vault) Begin(key string) (string, error) {
+	relative, err := v.shelve(key)
+	if err != nil {
+		return "", err
+	}
+
+	full := filepath.Join(v.root, relative)
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return "", fmt.Errorf("creating vault directory: %w", err)
+	}
+
+	f, err := os.OpenFile(full, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return "", fmt.Errorf("starting %s: %w", relative, err)
+	}
+	return relative, f.Close()
+}
+
+// Append adds one piece to the end of a blob. A piece that fails half way is cut
+// back off, so a retry of the same piece lands on a clean edge.
+func (v *Vault) Append(relative string, src io.Reader, limit int64) (int64, error) {
+	full, err := v.resolve(relative)
+	if err != nil {
+		return 0, err
+	}
+
+	f, err := os.OpenFile(full, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return 0, fmt.Errorf("opening %s: %w", relative, err)
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return 0, fmt.Errorf("reading %s: %w", relative, err)
+	}
+	edge := info.Size()
+
+	written, err := io.Copy(f, io.LimitReader(src, limit+1))
+	if err == nil && written > limit {
+		err = ErrTooBig
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if err != nil {
+		f.Truncate(edge)
+		if errors.Is(err, ErrTooBig) {
+			return 0, err
+		}
+		return 0, fmt.Errorf("appending to %s: %w", relative, err)
+	}
+
+	return written, nil
+}
+
 func (v *Vault) Read(relative string) (*os.File, error) {
 	full, err := v.resolve(relative)
 	if err != nil {
