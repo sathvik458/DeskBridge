@@ -68,10 +68,8 @@ func (s *Server) handleStartFocus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	who, err := s.studying(r)
-	if err != nil {
-		s.log.Error("finding whose study data this is", "error", err)
-		s.writeError(w, http.StatusInternalServerError, "could not work out whose desk this is")
+	who, ok := s.whoseDesk(w, r)
+	if !ok {
 		return
 	}
 
@@ -86,13 +84,17 @@ func (s *Server) handleStartFocus(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusConflict, "a focus timer is already running")
 		return
 	}
+	if errors.Is(err, store.ErrNoSuchSession) {
+		s.writeError(w, http.StatusBadRequest, "that session does not exist")
+		return
+	}
 	if err != nil {
 		s.log.Error("starting a focus run", "error", err)
 		s.writeError(w, http.StatusInternalServerError, "could not start the timer")
 		return
 	}
 
-	s.tell(r, live.FocusChanged, map[string]any{"kind": run.Kind, "state": "started"})
+	s.tell(r, live.FocusChanged, map[string]any{"kind": run.Kind, "state": "started"}, s.deskPeople(r, run.UserID))
 
 	done, _ := s.countFocusToday(r, who)
 
@@ -100,10 +102,8 @@ func (s *Server) handleStartFocus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCurrentFocus(w http.ResponseWriter, r *http.Request) {
-	who, err := s.studying(r)
-	if err != nil {
-		s.log.Error("finding whose study data this is", "error", err)
-		s.writeError(w, http.StatusInternalServerError, "could not work out whose desk this is")
+	who, ok := s.whoseDesk(w, r)
+	if !ok {
 		return
 	}
 
@@ -148,6 +148,17 @@ func (s *Server) handleStopFocus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) closeFocus(w http.ResponseWriter, r *http.Request, outcome string) {
 	id := r.PathValue("id")
 
+	owned, err := s.focus.FocusRun(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !s.mayTouch(r, owned.UserID)) {
+		s.writeError(w, http.StatusNotFound, "no timer to close")
+		return
+	}
+	if err != nil {
+		s.log.Error("looking up a focus run", "focus_id", id, "error", err)
+		s.writeError(w, http.StatusInternalServerError, "could not stop the timer")
+		return
+	}
+
 	run, err := s.focus.CloseFocus(r.Context(), id, outcome)
 	if errors.Is(err, store.ErrNotFound) {
 		s.writeError(w, http.StatusNotFound, "no timer to close")
@@ -159,16 +170,9 @@ func (s *Server) closeFocus(w http.ResponseWriter, r *http.Request, outcome stri
 		return
 	}
 
-	s.tell(r, live.FocusChanged, map[string]any{"kind": run.Kind, "state": outcome})
+	s.tell(r, live.FocusChanged, map[string]any{"kind": run.Kind, "state": outcome}, s.deskPeople(r, run.UserID))
 
-	who, err := s.studying(r)
-	if err != nil {
-		s.log.Error("finding whose study data this is", "error", err)
-		s.writeError(w, http.StatusInternalServerError, "could not work out whose desk this is")
-		return
-	}
-
-	done, _ := s.countFocusToday(r, who)
+	done, _ := s.countFocusToday(r, run.UserID)
 
 	s.writeJSON(w, http.StatusOK, focusIdle{
 		DoneToday: done,

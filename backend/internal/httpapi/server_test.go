@@ -44,9 +44,24 @@ func newTestServerWithAll(t *testing.T, startedAt time.Time, devices DeviceStore
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	return NewServer(log, "test", startedAt, devices, sessions, goals, &fakeMessageStore{},
-		newFakeFileStore(), newFakeBoardStore(), newFakeUserStore(), newFakeLoginStore(), newFakeInsightStore(), newFakeFocusStore(), newFakeNoticeStore(),
-		newTestVault(t), live.NewFeed(log), "http://localhost:5173", false)
+	return NewServer(log, Settings{Version: "test", StartedAt: startedAt, AllowedOrigin: "http://localhost:5173", SecureCookies: false},
+		Stores{
+			Devices:   devices,
+			Sessions:  sessions,
+			Goals:     goals,
+			Messages:  &fakeMessageStore{},
+			Files:     newFakeFileStore(),
+			Board:     newFakeBoardStore(),
+			Users:     newFakeUserStore(),
+			Logins:    newFakeLoginStore(),
+			Insights:  newFakeInsightStore(),
+			Focus:     newFakeFocusStore(),
+			Notices:   newFakeNoticeStore(),
+			Roster:    newFakeRosterStore(),
+			Classes:   newFakeClassStore(),
+			Materials: newFakeMaterialStore(),
+			Payments:  newFakePaymentStore(),
+		}, newTestVault(t), live.NewFeed(log))
 }
 
 func newTestServerWithFeed(t *testing.T, feed *live.Feed) *Server {
@@ -54,10 +69,24 @@ func newTestServerWithFeed(t *testing.T, feed *live.Feed) *Server {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	return NewServer(log, "test", time.Now(), newFakeDeviceStore(), &fakeSessionStore{},
-		newFakeGoalStore(), &fakeMessageStore{}, newFakeFileStore(), newFakeBoardStore(),
-		newFakeUserStore(), newFakeLoginStore(), newFakeInsightStore(), newFakeFocusStore(), newFakeNoticeStore(), newTestVault(t), feed,
-		"http://localhost:5173", false)
+	return NewServer(log, Settings{Version: "test", StartedAt: time.Now(), AllowedOrigin: "http://localhost:5173", SecureCookies: false},
+		Stores{
+			Devices:   newFakeDeviceStore(),
+			Sessions:  &fakeSessionStore{},
+			Goals:     newFakeGoalStore(),
+			Messages:  &fakeMessageStore{},
+			Files:     newFakeFileStore(),
+			Board:     newFakeBoardStore(),
+			Users:     newFakeUserStore(),
+			Logins:    newFakeLoginStore(),
+			Insights:  newFakeInsightStore(),
+			Focus:     newFakeFocusStore(),
+			Notices:   newFakeNoticeStore(),
+			Roster:    newFakeRosterStore(),
+			Classes:   newFakeClassStore(),
+			Materials: newFakeMaterialStore(),
+			Payments:  newFakePaymentStore(),
+		}, newTestVault(t), feed)
 }
 
 // Signed in by default: nearly every test is about a handler, not about the gate,
@@ -76,9 +105,24 @@ func newAuthServer(t *testing.T, people UserStore, logins LoginStore) *Server {
 
 	log := discardTestLogger()
 
-	return NewServer(log, "test", time.Now(), newFakeDeviceStore(), &fakeSessionStore{},
-		newFakeGoalStore(), &fakeMessageStore{}, newFakeFileStore(), newFakeBoardStore(),
-		people, logins, newFakeInsightStore(), newFakeFocusStore(), newFakeNoticeStore(), newTestVault(t), live.NewFeed(log), "http://localhost:5173", false)
+	return NewServer(log, Settings{Version: "test", StartedAt: time.Now(), AllowedOrigin: "http://localhost:5173", SecureCookies: false},
+		Stores{
+			Devices:   newFakeDeviceStore(),
+			Sessions:  &fakeSessionStore{},
+			Goals:     newFakeGoalStore(),
+			Messages:  &fakeMessageStore{},
+			Files:     newFakeFileStore(),
+			Board:     newFakeBoardStore(),
+			Users:     people,
+			Logins:    logins,
+			Insights:  newFakeInsightStore(),
+			Focus:     newFakeFocusStore(),
+			Notices:   newFakeNoticeStore(),
+			Roster:    newFakeRosterStore(),
+			Classes:   newFakeClassStore(),
+			Materials: newFakeMaterialStore(),
+			Payments:  newFakePaymentStore(),
+		}, newTestVault(t), live.NewFeed(log))
 }
 
 func TestHealthReturnsOK(t *testing.T) {

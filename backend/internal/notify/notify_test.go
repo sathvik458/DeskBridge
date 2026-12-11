@@ -45,7 +45,7 @@ func TestComposeClipsLongBodies(t *testing.T) {
 
 // Two people talking at once are two notices, not one that keeps overwriting itself.
 func TestMessageTagsSplitBySender(t *testing.T) {
-	mum, _ := Compose(live.MessageSent, map[string]any{"from": "supporter"})
+	mum, _ := Compose(live.MessageSent, map[string]any{"from": "tutor"})
 	kid, _ := Compose(live.MessageSent, map[string]any{"from": "student"})
 
 	if mum.Tag == kid.Tag {

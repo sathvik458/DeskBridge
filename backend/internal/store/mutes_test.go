@@ -7,7 +7,7 @@ import (
 
 func TestNothingIsMutedToStartWith(t *testing.T) {
 	s := newTestStore(t)
-	seedUser(t, s, "u1", "mum", "supporter")
+	seedUser(t, s, "u1", "mum", "tutor")
 
 	muted, err := s.Mutes(context.Background(), "u1")
 	if err != nil {
@@ -21,7 +21,7 @@ func TestNothingIsMutedToStartWith(t *testing.T) {
 func TestMutingAndUnmuting(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
-	seedUser(t, s, "u1", "mum", "supporter")
+	seedUser(t, s, "u1", "mum", "tutor")
 
 	if err := s.SetMute(ctx, "u1", "file.added", true); err != nil {
 		t.Fatalf("SetMute() returned an unexpected error: %v", err)
@@ -46,7 +46,7 @@ func TestMutingAndUnmuting(t *testing.T) {
 func TestMutingTwiceIsHarmless(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
-	seedUser(t, s, "u1", "mum", "supporter")
+	seedUser(t, s, "u1", "mum", "tutor")
 
 	for range 3 {
 		if err := s.SetMute(ctx, "u1", "help.raised", true); err != nil {
@@ -66,7 +66,7 @@ func TestMutingTwiceIsHarmless(t *testing.T) {
 
 func TestUnmutingSomethingNeverMuted(t *testing.T) {
 	s := newTestStore(t)
-	seedUser(t, s, "u1", "mum", "supporter")
+	seedUser(t, s, "u1", "mum", "tutor")
 
 	if err := s.SetMute(context.Background(), "u1", "message.sent", false); err != nil {
 		t.Errorf("unmuting something that was never muted should be quiet, got %v", err)
@@ -76,7 +76,7 @@ func TestUnmutingSomethingNeverMuted(t *testing.T) {
 func TestMutedByFindsOnlyThePeopleWhoMutedIt(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
-	seedUser(t, s, "u1", "mum", "supporter")
+	seedUser(t, s, "u1", "mum", "tutor")
 	seedUser(t, s, "u2", "kid", "student")
 
 	if err := s.SetMute(ctx, "u1", "file.added", true); err != nil {
@@ -101,13 +101,13 @@ func TestMutedByFindsOnlyThePeopleWhoMutedIt(t *testing.T) {
 func TestAMuteBelongsToOnePerson(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
-	seedUser(t, s, "u1", "mum", "supporter")
+	seedUser(t, s, "u1", "mum", "tutor")
 	seedUser(t, s, "u2", "kid", "student")
 
 	s.SetMute(ctx, "u1", "help.raised", true)
 
 	theirs, _ := s.Mutes(ctx, "u2")
 	if len(theirs) != 0 {
-		t.Errorf("the student inherited %v from the supporter", theirs)
+		t.Errorf("the student inherited %v from the tutor", theirs)
 	}
 }

@@ -98,10 +98,24 @@ func (f *fakeBoardStore) TrimBoard(_ context.Context) (int, error) {
 func newBoardServer(t *testing.T, board BoardStore, feed *live.Feed) *Server {
 	t.Helper()
 
-	return NewServer(discardTestLogger(), "test", time.Now(), newFakeDeviceStore(),
-		&fakeSessionStore{}, newFakeGoalStore(), &fakeMessageStore{}, newFakeFileStore(),
-		board, newFakeUserStore(), newFakeLoginStore(), newFakeInsightStore(), newFakeFocusStore(), newFakeNoticeStore(), newTestVault(t), feed,
-		"http://localhost:5173", false)
+	return NewServer(discardTestLogger(), Settings{Version: "test", StartedAt: time.Now(), AllowedOrigin: "http://localhost:5173", SecureCookies: false},
+		Stores{
+			Devices:   newFakeDeviceStore(),
+			Sessions:  &fakeSessionStore{},
+			Goals:     newFakeGoalStore(),
+			Messages:  &fakeMessageStore{},
+			Files:     newFakeFileStore(),
+			Board:     board,
+			Users:     newFakeUserStore(),
+			Logins:    newFakeLoginStore(),
+			Insights:  newFakeInsightStore(),
+			Focus:     newFakeFocusStore(),
+			Notices:   newFakeNoticeStore(),
+			Roster:    newFakeRosterStore(),
+			Classes:   newFakeClassStore(),
+			Materials: newFakeMaterialStore(),
+			Payments:  newFakePaymentStore(),
+		}, newTestVault(t), feed)
 }
 
 func postJSON(t *testing.T, s *Server, path, body string) *httptest.ResponseRecorder {
@@ -393,7 +407,7 @@ func TestClearAppendsAndTrimsWhatCameBefore(t *testing.T) {
 	drawStroke(t, s, "#1E1E1E", "[0.1,0.1]")
 	drawStroke(t, s, "#C84B31", "[0.2,0.2]")
 
-	rec := postJSON(t, s, "/api/board/clear", "")
+	rec := fire(t, s, asTutor(http.MethodPost, "/api/board/clear", ""))
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want %d: %s", rec.Code, http.StatusCreated, rec.Body)
@@ -422,7 +436,7 @@ func TestClearingKeepsSequenceNumbersClimbing(t *testing.T) {
 	s := newBoardServer(t, newFakeBoardStore(), live.NewFeed(discardTestLogger()))
 
 	drawStroke(t, s, "#1E1E1E", "[0.1,0.1]")
-	rec := postJSON(t, s, "/api/board/clear", "")
+	rec := fire(t, s, asTutor(http.MethodPost, "/api/board/clear", ""))
 
 	var clear markResponse
 	if err := json.NewDecoder(rec.Body).Decode(&clear); err != nil {
@@ -438,7 +452,7 @@ func TestClearingKeepsSequenceNumbersClimbing(t *testing.T) {
 
 func TestDrawAnnouncesOnTheFeed(t *testing.T) {
 	feed := live.NewFeed(discardTestLogger())
-	events, stop := feed.Watch()
+	events, stop := feed.Watch(studentID)
 	defer stop()
 
 	s := newBoardServer(t, newFakeBoardStore(), feed)
@@ -466,5 +480,13 @@ func TestBoardFailureIsReportedAsAServerError(t *testing.T) {
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+}
+
+func TestOnlyTheTutorClearsTheClassBoard(t *testing.T) {
+	s := newTestServer(t, time.Now())
+
+	if rec := postJSON(t, s, "/api/board/clear", ""); rec.Code != http.StatusForbidden {
+		t.Errorf("student clearing the board: %d, want 403", rec.Code)
 	}
 }

@@ -3,6 +3,7 @@ package live
 
 import (
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 )
@@ -20,6 +21,14 @@ const (
 	FileRemoved    = "file.removed"
 	BoardMarked    = "board.marked"
 	FocusChanged   = "focus.changed"
+	RosterChanged  = "roster.changed"
+	ClassChanged   = "class.changed"
+	ClassSoon      = "class.soon"
+	ClassStarting  = "class.starting"
+	Attended       = "class.attended"
+	MaterialAdded  = "material.added"
+	PaymentLogged  = "payment.logged"
+	TimingAsked    = "timing.asked"
 )
 
 type Event struct {
@@ -31,6 +40,7 @@ type Event struct {
 const mailboxSize = 16
 
 type watcher struct {
+	who     string
 	mailbox chan Event
 	missed  int
 }
@@ -50,9 +60,9 @@ func NewFeed(log *slog.Logger) *Feed {
 	}
 }
 
-// Watch returns a channel of events and a function that stops the watch. The
-// caller must call the stop function or the feed leaks a mailbox per connection.
-func (f *Feed) Watch() (<-chan Event, func()) {
+// Watch returns a channel of events for one person and a function that stops the
+// watch. The caller must call the stop function or the feed leaks a mailbox.
+func (f *Feed) Watch(who string) (<-chan Event, func()) {
 	f.guard.Lock()
 	defer f.guard.Unlock()
 
@@ -65,7 +75,7 @@ func (f *Feed) Watch() (<-chan Event, func()) {
 	tag := f.nextTag
 	f.nextTag++
 
-	seat := &watcher{mailbox: make(chan Event, mailboxSize)}
+	seat := &watcher{who: who, mailbox: make(chan Event, mailboxSize)}
 	f.watchers[tag] = seat
 
 	return seat.mailbox, func() { f.drop(tag) }
@@ -88,16 +98,29 @@ func (f *Feed) drop(tag int) {
 	}
 }
 
-// Announce is deliberately non-blocking. A browser that has stopped reading must
-// never be able to stall a request handler, so a full mailbox drops the event and
-// counts it instead. The dropped update is recovered by the client's next poll.
+// Announce reaches everyone watching. It is only for things the whole class shares,
+// like the whiteboard; anything about one student goes through AnnounceTo.
 func (f *Feed) Announce(kind string, body map[string]any) {
+	f.AnnounceTo(nil, kind, body)
+}
+
+// AnnounceTo reaches only the people named; nil means everyone. With many students
+// on one server a broadcast would hand one student's help request to all the others.
+//
+// It is deliberately non-blocking. A browser that has stopped reading must never be
+// able to stall a request handler, so a full mailbox drops the event and counts it
+// instead. The dropped update is recovered by the client's next poll.
+func (f *Feed) AnnounceTo(who []string, kind string, body map[string]any) {
 	event := Event{Kind: kind, At: time.Now().UTC(), Body: body}
 
 	f.guard.Lock()
 	defer f.guard.Unlock()
 
 	for _, seat := range f.watchers {
+		if who != nil && !slices.Contains(who, seat.who) {
+			continue
+		}
+
 		select {
 		case seat.mailbox <- event:
 		default:

@@ -34,7 +34,7 @@ func newFakeUserStore() *fakeUserStore {
 	return &fakeUserStore{
 		byID: map[string]store.User{
 			studentID: {ID: studentID, Username: "student", DisplayName: "Student", Role: "student"},
-			helperID:  {ID: helperID, Username: "supporter", DisplayName: "Supporter", Role: "supporter"},
+			helperID:  {ID: helperID, Username: "tutor", DisplayName: "Tutor", Role: "tutor"},
 		},
 		hashes: map[string]string{},
 	}
@@ -338,20 +338,20 @@ func TestClaimSetsTheFirstPasswordAndSignsIn(t *testing.T) {
 	s := newAuthServer(t, people, newFakeLoginStore())
 
 	rec := fire(t, s, httptest.NewRequest(http.MethodPost, "/api/auth/claim",
-		strings.NewReader(`{"username":"student","password":"a good long password"}`)))
+		strings.NewReader(`{"username":"tutor","password":"a good long password"}`)))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d: %s", rec.Code, http.StatusOK, rec.Body)
 	}
 
-	if people.hashes[studentID] == "" {
+	if people.hashes[helperID] == "" {
 		t.Fatal("no password was stored")
 	}
-	if strings.Contains(people.hashes[studentID], "a good long password") {
+	if strings.Contains(people.hashes[helperID], "a good long password") {
 		t.Fatal("the password was stored in the clear")
 	}
 
-	ok, err := pass.Matches(people.hashes[studentID], "a good long password")
+	ok, err := pass.Matches(people.hashes[helperID], "a good long password")
 	if err != nil || !ok {
 		t.Errorf("the stored hash does not verify the password: ok=%v err=%v", ok, err)
 	}
@@ -365,14 +365,28 @@ func TestClaimSetsTheFirstPasswordAndSignsIn(t *testing.T) {
 // already set their password.
 func TestClaimingAnAlreadyClaimedAccountIsRefused(t *testing.T) {
 	people := newFakeUserStore()
-	people.hashes[studentID] = "pbkdf2-sha256$210000$c2FsdA$a2V5"
+	people.hashes[helperID] = "pbkdf2-sha256$210000$c2FsdA$a2V5"
 	s := newAuthServer(t, people, newFakeLoginStore())
+
+	rec := fire(t, s, httptest.NewRequest(http.MethodPost, "/api/auth/claim",
+		strings.NewReader(`{"username":"tutor","password":"a good long password"}`)))
+
+	if rec.Code != http.StatusConflict {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusConflict)
+	}
+}
+
+// Students used to claim their account the same way. Now the tutor hands them a
+// one-time code, so an unclaimed student account cannot be grabbed by whoever
+// guesses its username first.
+func TestAStudentCannotClaimWithoutACode(t *testing.T) {
+	s := newAuthServer(t, newFakeUserStore(), newFakeLoginStore())
 
 	rec := fire(t, s, httptest.NewRequest(http.MethodPost, "/api/auth/claim",
 		strings.NewReader(`{"username":"student","password":"a good long password"}`)))
 
-	if rec.Code != http.StatusConflict {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusConflict)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusForbidden)
 	}
 }
 

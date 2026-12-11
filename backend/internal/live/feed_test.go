@@ -27,8 +27,8 @@ func waitFor(t *testing.T, mail <-chan Event) Event {
 func TestEveryWatcherGetsTheEvent(t *testing.T) {
 	feed := NewFeed(quietLog())
 
-	first, stopFirst := feed.Watch()
-	second, stopSecond := feed.Watch()
+	first, stopFirst := feed.Watch("someone")
+	second, stopSecond := feed.Watch("someone")
 	defer stopFirst()
 	defer stopSecond()
 
@@ -52,7 +52,7 @@ func TestEveryWatcherGetsTheEvent(t *testing.T) {
 func TestStoppingAWatchRemovesIt(t *testing.T) {
 	feed := NewFeed(quietLog())
 
-	mail, stop := feed.Watch()
+	mail, stop := feed.Watch("someone")
 	stop()
 
 	if feed.Watching() != 0 {
@@ -67,7 +67,7 @@ func TestStoppingAWatchRemovesIt(t *testing.T) {
 func TestStoppingTwiceIsHarmless(t *testing.T) {
 	feed := NewFeed(quietLog())
 
-	_, stop := feed.Watch()
+	_, stop := feed.Watch("someone")
 	stop()
 	stop()
 }
@@ -83,7 +83,7 @@ func TestAnnounceWithNoWatchersDoesNothing(t *testing.T) {
 func TestASlowWatcherNeverBlocksTheAnnouncer(t *testing.T) {
 	feed := NewFeed(quietLog())
 
-	_, stop := feed.Watch()
+	_, stop := feed.Watch("someone")
 	defer stop()
 
 	finished := make(chan struct{})
@@ -107,7 +107,7 @@ func TestAWatcherStartedLaterMissesEarlierEvents(t *testing.T) {
 
 	feed.Announce(SessionStarted, map[string]any{"session_id": "s0"})
 
-	mail, stop := feed.Watch()
+	mail, stop := feed.Watch("someone")
 	defer stop()
 
 	feed.Announce(SessionEnded, map[string]any{"session_id": "s1"})
@@ -127,7 +127,7 @@ func TestConcurrentWatchAnnounceAndStop(t *testing.T) {
 		crowd.Add(1)
 		go func() {
 			defer crowd.Done()
-			mail, stop := feed.Watch()
+			mail, stop := feed.Watch("someone")
 			go func() {
 				for range mail {
 				}
@@ -155,8 +155,8 @@ func TestConcurrentWatchAnnounceAndStop(t *testing.T) {
 func TestCloseEndsEveryWatch(t *testing.T) {
 	f := NewFeed(quietLog())
 
-	first, stopFirst := f.Watch()
-	second, stopSecond := f.Watch()
+	first, stopFirst := f.Watch("someone")
+	second, stopSecond := f.Watch("someone")
 
 	f.Close()
 
@@ -179,10 +179,47 @@ func TestWatchingAfterCloseGetsAnEndedChannel(t *testing.T) {
 	f := NewFeed(quietLog())
 	f.Close()
 
-	mail, stop := f.Watch()
+	mail, stop := f.Watch("someone")
 	defer stop()
 
 	if _, open := <-mail; open {
 		t.Error("a watch started after Close should already be over")
 	}
+}
+
+// One student's event must never reach another student's browser.
+func TestAnnounceToReachesOnlyThoseNamed(t *testing.T) {
+	feed := NewFeed(quietLog())
+
+	tutor, stopTutor := feed.Watch("tutor")
+	defer stopTutor()
+	aarav, stopAarav := feed.Watch("aarav")
+	defer stopAarav()
+	meera, stopMeera := feed.Watch("meera")
+	defer stopMeera()
+
+	feed.AnnounceTo([]string{"tutor", "aarav"}, HelpRaised, map[string]any{"body": "stuck"})
+
+	waitFor(t, tutor)
+	waitFor(t, aarav)
+
+	select {
+	case got := <-meera:
+		t.Fatalf("meera received %s, which was meant for aarav and the tutor", got.Kind)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func TestAnnounceStillReachesEveryone(t *testing.T) {
+	feed := NewFeed(quietLog())
+
+	first, stopFirst := feed.Watch("a")
+	defer stopFirst()
+	second, stopSecond := feed.Watch("b")
+	defer stopSecond()
+
+	feed.Announce(BoardMarked, nil)
+
+	waitFor(t, first)
+	waitFor(t, second)
 }

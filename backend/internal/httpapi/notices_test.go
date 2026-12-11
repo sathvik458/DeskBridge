@@ -149,13 +149,27 @@ func newNoticeServer(t *testing.T, notices NoticeStore) *Server {
 
 	log := discardTestLogger()
 
-	return NewServer(log, "test", time.Now(), newFakeDeviceStore(), &fakeSessionStore{},
-		newFakeGoalStore(), &fakeMessageStore{}, newFakeFileStore(), newFakeBoardStore(),
-		newFakeUserStore(), newFakeLoginStore(), newFakeInsightStore(), newFakeFocusStore(),
-		notices, newTestVault(t), live.NewFeed(log), "http://localhost:5173", false)
+	return NewServer(log, Settings{Version: "test", StartedAt: time.Now(), AllowedOrigin: "http://localhost:5173", SecureCookies: false},
+		Stores{
+			Devices:   newFakeDeviceStore(),
+			Sessions:  &fakeSessionStore{},
+			Goals:     newFakeGoalStore(),
+			Messages:  &fakeMessageStore{},
+			Files:     newFakeFileStore(),
+			Board:     newFakeBoardStore(),
+			Users:     newFakeUserStore(),
+			Logins:    newFakeLoginStore(),
+			Insights:  newFakeInsightStore(),
+			Focus:     newFakeFocusStore(),
+			Notices:   notices,
+			Roster:    newFakeRosterStore(),
+			Classes:   newFakeClassStore(),
+			Materials: newFakeMaterialStore(),
+			Payments:  newFakePaymentStore(),
+		}, newTestVault(t), live.NewFeed(log))
 }
 
-// The student raises the help request, so the supporter is the one who should
+// The student raises the help request, so the tutor is the one who should
 // find something waiting. Nobody should be told about their own doing.
 func TestHelpLeavesANoticeForTheOtherPerson(t *testing.T) {
 	kept := newFakeNoticeStore()
@@ -167,7 +181,7 @@ func TestHelpLeavesANoticeForTheOtherPerson(t *testing.T) {
 	}
 
 	if left := kept.forUser(helperID); len(left) != 1 {
-		t.Fatalf("supporter has %d notices, want 1", len(left))
+		t.Fatalf("tutor has %d notices, want 1", len(left))
 	} else if !strings.Contains(left[0].Body, "stuck on question 4") {
 		t.Errorf("notice reads %q, expected the question in it", left[0].Body)
 	}
@@ -275,7 +289,7 @@ func TestMutingOneKindLeavesTheRestAlone(t *testing.T) {
 	postJSON(t, s, "/api/messages", `{"kind":"help_request","body":"stuck"}`)
 
 	if left := kept.forUser(helperID); len(left) != 1 {
-		t.Errorf("supporter has %d notices, want the unmuted one to still arrive", len(left))
+		t.Errorf("tutor has %d notices, want the unmuted one to still arrive", len(left))
 	}
 }
 

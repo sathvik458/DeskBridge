@@ -53,10 +53,8 @@ func (s *Server) handleInsights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	who, err := s.studying(r)
-	if err != nil {
-		s.log.Error("finding whose study data this is", "error", err)
-		s.writeError(w, http.StatusInternalServerError, "could not work out whose desk this is")
+	who, ok := s.whoseDesk(w, r)
+	if !ok {
 		return
 	}
 

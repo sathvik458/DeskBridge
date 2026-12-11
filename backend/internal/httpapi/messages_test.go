@@ -17,19 +17,40 @@ import (
 type fakeMessageStore struct {
 	messages []store.Message
 	err      error
-	marked   int
 }
 
-func (f *fakeMessageStore) CreateMessage(_ context.Context, message store.Message) (store.Message, error) {
+func (f *fakeMessageStore) CreateMessage(_ context.Context, m store.Message) (store.Message, error) {
 	if f.err != nil {
 		return store.Message{}, f.err
 	}
-	message.CreatedAt = fixedNow
-	f.messages = append(f.messages, message)
-	return message, nil
+	m.CreatedAt = fixedNow.Add(time.Duration(len(f.messages)) * time.Second)
+	f.messages = append(f.messages, m)
+	return m, nil
 }
 
-func (f *fakeMessageStore) Messages(_ context.Context, limit int) ([]store.Message, error) {
+func (f *fakeMessageStore) Announce(_ context.Context, all []store.Message) error {
+	for _, m := range all {
+		m.Kind = store.MessageKindAnnouncement
+		if _, err := f.CreateMessage(context.Background(), m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (f *fakeMessageStore) Message(_ context.Context, id string) (store.Message, error) {
+	if f.err != nil {
+		return store.Message{}, f.err
+	}
+	for _, m := range f.messages {
+		if m.ID == id {
+			return m, nil
+		}
+	}
+	return store.Message{}, store.ErrNotFound
+}
+
+func (f *fakeMessageStore) ThreadWith(_ context.Context, studentID string, limit int) ([]store.Message, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -39,72 +60,105 @@ func (f *fakeMessageStore) Messages(_ context.Context, limit int) ([]store.Messa
 		if limit > 0 && len(newest) == limit {
 			break
 		}
-		newest = append(newest, f.messages[i])
+		if f.messages[i].StudentID == studentID {
+			newest = append(newest, f.messages[i])
+		}
 	}
-
 	return newest, nil
 }
 
-func (f *fakeMessageStore) UnreadNotFrom(_ context.Context, viewerID string) ([]store.Message, error) {
+func (f *fakeMessageStore) UnreadFor(_ context.Context, viewerID, studentID string) ([]store.Message, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
 
 	unread := []store.Message{}
-	for _, message := range f.messages {
-		if message.SenderID != viewerID && message.ReadAt == nil {
-			unread = append(unread, message)
+	for _, m := range f.messages {
+		if m.SenderID != viewerID && m.ReadAt == nil && (studentID == "" || m.StudentID == studentID) {
+			unread = append(unread, m)
 		}
 	}
-
 	return unread, nil
 }
 
-func (f *fakeMessageStore) MarkMessageRead(_ context.Context, id string) (store.Message, error) {
+func (f *fakeMessageStore) Threads(_ context.Context, _ string) ([]store.Thread, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+
+	t := store.Thread{StudentID: studentID, Name: "Student"}
+	for i, m := range f.messages {
+		if m.StudentID != studentID {
+			continue
+		}
+		t.Last = &f.messages[i]
+		if m.SenderID == studentID && m.ReadAt == nil {
+			t.Unread++
+		}
+	}
+	return []store.Thread{t}, nil
+}
+
+func (f *fakeMessageStore) MarkMessageRead(_ context.Context, id, readerID string) (store.Message, error) {
 	if f.err != nil {
 		return store.Message{}, f.err
 	}
-
-	for i, message := range f.messages {
-		if message.ID == id {
-			at := fixedNow
-			f.messages[i].ReadAt = &at
+	for i, m := range f.messages {
+		if m.ID == id {
+			if m.SenderID != readerID && m.ReadAt == nil {
+				at := fixedNow
+				f.messages[i].ReadAt = &at
+			}
 			return f.messages[i], nil
 		}
 	}
-
 	return store.Message{}, store.ErrNotFound
 }
 
-func (f *fakeMessageStore) MarkAllReadNotFrom(_ context.Context, viewerID string) (int, error) {
+func (f *fakeMessageStore) MarkThreadRead(_ context.Context, viewerID, studentID string) (int, error) {
 	if f.err != nil {
 		return 0, f.err
 	}
 
-	for i, message := range f.messages {
-		if message.SenderID != viewerID && message.ReadAt == nil {
+	marked := 0
+	for i, m := range f.messages {
+		if m.StudentID == studentID && m.SenderID != viewerID && m.ReadAt == nil {
 			at := fixedNow
 			f.messages[i].ReadAt = &at
-			f.marked++
+			marked++
 		}
 	}
-
-	return f.marked, nil
+	return marked, nil
 }
 
 func newMessageServer(t *testing.T, messages MessageStore) *Server {
 	t.Helper()
 
 	log := discardTestLogger()
-	s := NewServer(log, "test", time.Now(), newFakeDeviceStore(), &fakeSessionStore{},
-		newFakeGoalStore(), messages, newFakeFileStore(), newFakeBoardStore(), newFakeUserStore(), newFakeLoginStore(), newFakeInsightStore(), newFakeFocusStore(), newFakeNoticeStore(), newTestVault(t),
-		live.NewFeed(log), "http://localhost:5173", false)
+	s := NewServer(log, Settings{Version: "test", StartedAt: time.Now(), AllowedOrigin: "http://localhost:5173", SecureCookies: false},
+		Stores{
+			Devices:   newFakeDeviceStore(),
+			Sessions:  &fakeSessionStore{},
+			Goals:     newFakeGoalStore(),
+			Messages:  messages,
+			Files:     newFakeFileStore(),
+			Board:     newFakeBoardStore(),
+			Users:     newFakeUserStore(),
+			Logins:    newFakeLoginStore(),
+			Insights:  newFakeInsightStore(),
+			Focus:     newFakeFocusStore(),
+			Notices:   newFakeNoticeStore(),
+			Roster:    newFakeRosterStore(),
+			Classes:   newFakeClassStore(),
+			Materials: newFakeMaterialStore(),
+			Payments:  newFakePaymentStore(),
+		}, newTestVault(t), live.NewFeed(log))
 	s.now = func() time.Time { return fixedNow }
 
 	return s
 }
 
-func sendMessage(t *testing.T, s *Server, body string) messageResponse {
+func sendMessage(t *testing.T, s *Server, body string) messageOut {
 	t.Helper()
 
 	rec := send(t, s, http.MethodPost, "/api/messages", body)
@@ -112,7 +166,7 @@ func sendMessage(t *testing.T, s *Server, body string) messageResponse {
 		t.Fatalf("sending message: status %d, body %s", rec.Code, rec.Body)
 	}
 
-	var message messageResponse
+	var message messageOut
 	if err := json.NewDecoder(rec.Body).Decode(&message); err != nil {
 		t.Fatalf("decoding message: %v", err)
 	}
@@ -158,7 +212,7 @@ func TestSendHelpRequest(t *testing.T) {
 	}
 }
 
-// The rule reads off the signed-in account now, so the supporter is refused even
+// The rule reads off the signed-in account now, so the tutor is refused even
 // though the request body looks identical to one the student may send.
 func TestOnlyTheStudentCanRaiseAHelpRequest(t *testing.T) {
 	s := newMessageServer(t, &fakeMessageStore{})
@@ -171,7 +225,7 @@ func TestOnlyTheStudentCanRaiseAHelpRequest(t *testing.T) {
 	s.Routes().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
-		t.Errorf("supporter status = %d, want %d. body: %s", rec.Code, http.StatusBadRequest, rec.Body)
+		t.Errorf("tutor status = %d, want %d. body: %s", rec.Code, http.StatusBadRequest, rec.Body)
 	}
 
 	// ...and the student, signed in, may.
@@ -218,7 +272,7 @@ func TestListMessagesIsNewestFirst(t *testing.T) {
 
 	rec := send(t, s, http.MethodGet, "/api/messages", "")
 
-	var messages []messageResponse
+	var messages []messageOut
 	if err := json.NewDecoder(rec.Body).Decode(&messages); err != nil {
 		t.Fatalf("decoding messages: %v", err)
 	}
@@ -247,36 +301,36 @@ func TestUnreadIsWhatTheOtherPersonSent(t *testing.T) {
 	s := newMessageServer(t, &fakeMessageStore{})
 
 	sendMessage(t, s, `{"body":"mine, sent as the student"}`)
-	sendAs(t, s, helperToken, `{"body":"theirs, sent as the supporter"}`)
+	sendAs(t, s, helperToken, `{"student_id":"default-student","body":"theirs, sent as the tutor"}`)
 
 	rec := send(t, s, http.MethodGet, "/api/messages/unread", "")
 
-	var messages []messageResponse
+	var messages []messageOut
 	if err := json.NewDecoder(rec.Body).Decode(&messages); err != nil {
 		t.Fatalf("decoding: %v", err)
 	}
 
 	if len(messages) != 1 {
-		t.Fatalf("got %d unread, want only what the supporter sent", len(messages))
+		t.Fatalf("got %d unread, want only what the tutor sent", len(messages))
 	}
 	if messages[0].SenderID != helperID {
-		t.Errorf("unread from %q, want the supporter", messages[0].SenderID)
+		t.Errorf("unread from %q, want the tutor", messages[0].SenderID)
 	}
 }
 
-// The mirror image: signed in as the supporter, the student's message is the
+// The mirror image: signed in as the tutor, the student's message is the
 // unread one. Same handler, opposite answer.
 func TestUnreadFlipsWithWhoIsAsking(t *testing.T) {
 	s := newMessageServer(t, &fakeMessageStore{})
 
 	sendMessage(t, s, `{"body":"from the student"}`)
-	sendAs(t, s, helperToken, `{"body":"from the supporter"}`)
+	sendAs(t, s, helperToken, `{"student_id":"default-student","body":"from the tutor"}`)
 
 	req := signedInAs(httptest.NewRequest(http.MethodGet, "/api/messages/unread", nil), helperToken)
 	rec := httptest.NewRecorder()
 	s.Routes().ServeHTTP(rec, req)
 
-	var messages []messageResponse
+	var messages []messageOut
 	if err := json.NewDecoder(rec.Body).Decode(&messages); err != nil {
 		t.Fatalf("decoding: %v", err)
 	}
@@ -290,19 +344,47 @@ func TestUnreadFlipsWithWhoIsAsking(t *testing.T) {
 }
 
 func TestMarkMessageRead(t *testing.T) {
-	s := newMessageServer(t, &fakeMessageStore{})
-	message := sendMessage(t, s, `{"body":"hello"}`)
+	data := &fakeMessageStore{}
+	s := newMessageServer(t, data)
+	sendAs(t, s, helperToken, `{"student_id":"default-student","body":"hello"}`)
 
-	rec := send(t, s, http.MethodPost, "/api/messages/"+message.ID+"/read", "")
+	rec := send(t, s, http.MethodPost, "/api/messages/"+data.messages[0].ID+"/read", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
 
-	var read messageResponse
+	var read messageOut
 	json.NewDecoder(rec.Body).Decode(&read)
 
 	if !read.Read {
 		t.Error("message is still unread after marking it")
+	}
+}
+
+// Marking your own message read would clear it from the other person's unread list
+// before they had seen it.
+func TestYouCannotMarkYourOwnMessageRead(t *testing.T) {
+	data := &fakeMessageStore{}
+	s := newMessageServer(t, data)
+	mine := sendMessage(t, s, `{"body":"hello"}`)
+
+	rec := send(t, s, http.MethodPost, "/api/messages/"+mine.ID+"/read", "")
+
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusForbidden)
+	}
+	if data.messages[0].ReadAt != nil {
+		t.Error("the message was marked read anyway")
+	}
+}
+
+func TestAMessageForAMissingSessionIs400(t *testing.T) {
+	s := newMessageServer(t, &fakeMessageStore{err: store.ErrNoSuchSession})
+
+	rec := send(t, s, http.MethodPost, "/api/messages", `{"body":"hi","session_id":"ghost"}`)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
 	}
 }
 
@@ -317,8 +399,8 @@ func TestMarkUnknownMessageReadIs404(t *testing.T) {
 func TestMarkAllRead(t *testing.T) {
 	s := newMessageServer(t, &fakeMessageStore{})
 
-	sendAs(t, s, helperToken, `{"body":"one from them"}`)
-	sendAs(t, s, helperToken, `{"body":"two from them"}`)
+	sendAs(t, s, helperToken, `{"student_id":"default-student","body":"one from them"}`)
+	sendAs(t, s, helperToken, `{"student_id":"default-student","body":"two from them"}`)
 	sendMessage(t, s, `{"body":"mine, already read by definition"}`)
 
 	rec := send(t, s, http.MethodPost, "/api/messages/read", "")
@@ -343,5 +425,92 @@ func TestMessageStoreFailureBecomes500(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "on fire") {
 		t.Errorf("internal error leaked: %s", rec.Body)
+	}
+}
+
+func TestTheTutorHasToSayWhichStudent(t *testing.T) {
+	s := newMessageServer(t, &fakeMessageStore{})
+
+	if rec := fire(t, s, asTutor(http.MethodPost, "/api/messages", `{"body":"hi"}`)); rec.Code != http.StatusBadRequest {
+		t.Errorf("no student: status = %d, want 400", rec.Code)
+	}
+	if rec := fire(t, s, asTutor(http.MethodPost, "/api/messages", `{"student_id":"stranger","body":"hi"}`)); rec.Code != http.StatusNotFound {
+		t.Errorf("someone else's student: status = %d, want 404", rec.Code)
+	}
+}
+
+// Whatever a student puts in student_id, the message lands in their own thread.
+func TestAStudentCannotWriteIntoAnotherThread(t *testing.T) {
+	data := &fakeMessageStore{}
+	s := newMessageServer(t, data)
+
+	sendMessage(t, s, `{"student_id":"someone-else","body":"hello"}`)
+
+	if data.messages[0].StudentID != studentID {
+		t.Errorf("thread = %q, want the sender's own", data.messages[0].StudentID)
+	}
+}
+
+func TestATimingRequestNeedsAFutureTime(t *testing.T) {
+	s := newMessageServer(t, &fakeMessageStore{})
+
+	past := fixedNow.Add(-time.Hour).Format(time.RFC3339)
+	far := fixedNow.Add(90 * 24 * time.Hour).Format(time.RFC3339)
+	soon := fixedNow.Add(26 * time.Hour).Format(time.RFC3339)
+
+	for _, when := range []string{past, far} {
+		if rec := send(t, s, http.MethodPost, "/api/messages", `{"kind":"timing_request","proposed_at":"`+when+`"}`); rec.Code != http.StatusBadRequest {
+			t.Errorf("asking for %s: status = %d, want 400", when, rec.Code)
+		}
+	}
+
+	got := sendMessage(t, s, `{"kind":"timing_request","proposed_at":"`+soon+`"}`)
+	if got.ProposedAt == nil || *got.ProposedAt != soon || got.Body == "" {
+		t.Errorf("request = %+v, want the time kept and a default line", got)
+	}
+}
+
+func TestOnlyStudentsAskForTimes(t *testing.T) {
+	s := newMessageServer(t, &fakeMessageStore{})
+
+	soon := fixedNow.Add(time.Hour).Format(time.RFC3339)
+	rec := fire(t, s, asTutor(http.MethodPost, "/api/messages", `{"student_id":"default-student","kind":"timing_request","proposed_at":"`+soon+`"}`))
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestAnAnnouncementReachesEveryStudent(t *testing.T) {
+	data := &fakeMessageStore{}
+	s := newMessageServer(t, data)
+
+	rec := fire(t, s, asTutor(http.MethodPost, "/api/announcements", `{"body":"No class on Friday"}`))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+	if len(data.messages) != 1 || data.messages[0].Kind != store.MessageKindAnnouncement {
+		t.Errorf("messages = %+v, want one announcement in the student's thread", data.messages)
+	}
+
+	if rec := fire(t, s, asTutor(http.MethodPost, "/api/announcements", `{"body":"x","students":["stranger"]}`)); rec.Code != http.StatusBadRequest {
+		t.Errorf("stranger: status = %d, want 400", rec.Code)
+	}
+	if rec := fire(t, s, asStudent(http.MethodPost, "/api/announcements", `{"body":"x"}`)); rec.Code != http.StatusForbidden {
+		t.Errorf("student: status = %d, want 403", rec.Code)
+	}
+}
+
+func TestThreadsShowWhoIsWaiting(t *testing.T) {
+	s := newMessageServer(t, &fakeMessageStore{})
+	sendMessage(t, s, `{"body":"are we on today?"}`)
+
+	rec := fire(t, s, asTutor(http.MethodGet, "/api/threads", ""))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+
+	got := readJSON[[]threadOut](t, rec)
+	if len(got) != 1 || got[0].Unread != 1 || got[0].Last == nil || got[0].Last.Body != "are we on today?" {
+		t.Errorf("threads = %+v", got)
 	}
 }

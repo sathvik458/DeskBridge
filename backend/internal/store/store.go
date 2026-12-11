@@ -12,6 +12,10 @@ import (
 // ErrNotFound lets callers handle a missing row without importing database/sql.
 var ErrNotFound = errors.New("not found")
 
+// ErrNoSuchSession is a session_id that points at nothing. The foreign key catches
+// it; this turns the driver's error into something a handler can answer with a 400.
+var ErrNoSuchSession = errors.New("no such session")
+
 type Store struct {
 	db  *sql.DB
 	now func() time.Time
@@ -60,4 +64,8 @@ func optionalString(value sql.NullString) *string {
 // text keeps this package free of a driver import.
 func isUnique(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
+}
+
+func isForeignKey(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "FOREIGN KEY constraint failed")
 }

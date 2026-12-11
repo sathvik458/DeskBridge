@@ -42,6 +42,18 @@ func (f *fakeFocusStore) StartFocus(_ context.Context, run store.FocusRun) (stor
 	return run, nil
 }
 
+func (f *fakeFocusStore) FocusRun(_ context.Context, id string) (store.FocusRun, error) {
+	if f.err != nil {
+		return store.FocusRun{}, f.err
+	}
+	for _, r := range f.runs {
+		if r.ID == id {
+			return r, nil
+		}
+	}
+	return store.FocusRun{}, store.ErrNotFound
+}
+
 func (f *fakeFocusStore) CurrentFocus(_ context.Context, _ string) (store.FocusRun, error) {
 	if f.err != nil {
 		return store.FocusRun{}, f.err
@@ -108,10 +120,24 @@ func newFocusServer(t *testing.T, data *fakeFocusStore) *Server {
 	t.Helper()
 
 	log := discardTestLogger()
-	s := NewServer(log, "test", focusNow, newFakeDeviceStore(), &fakeSessionStore{}, newFakeGoalStore(),
-		&fakeMessageStore{}, newFakeFileStore(), newFakeBoardStore(), newFakeUserStore(),
-		newFakeLoginStore(), newFakeInsightStore(), data, newFakeNoticeStore(), newTestVault(t), live.NewFeed(log),
-		"http://localhost:5173", false)
+	s := NewServer(log, Settings{Version: "test", StartedAt: focusNow, AllowedOrigin: "http://localhost:5173", SecureCookies: false},
+		Stores{
+			Devices:   newFakeDeviceStore(),
+			Sessions:  &fakeSessionStore{},
+			Goals:     newFakeGoalStore(),
+			Messages:  &fakeMessageStore{},
+			Files:     newFakeFileStore(),
+			Board:     newFakeBoardStore(),
+			Users:     newFakeUserStore(),
+			Logins:    newFakeLoginStore(),
+			Insights:  newFakeInsightStore(),
+			Focus:     data,
+			Notices:   newFakeNoticeStore(),
+			Roster:    newFakeRosterStore(),
+			Classes:   newFakeClassStore(),
+			Materials: newFakeMaterialStore(),
+			Payments:  newFakePaymentStore(),
+		}, newTestVault(t), live.NewFeed(log))
 	s.now = func() time.Time { return focusNow }
 
 	return s
@@ -339,13 +365,27 @@ func TestClosingSomethingThatIsNotRunning(t *testing.T) {
 func TestStartingAnnouncesOnTheFeed(t *testing.T) {
 	log := discardTestLogger()
 	feed := live.NewFeed(log)
-	events, stop := feed.Watch()
+	events, stop := feed.Watch(studentID)
 	defer stop()
 
-	s := NewServer(log, "test", focusNow, newFakeDeviceStore(), &fakeSessionStore{}, newFakeGoalStore(),
-		&fakeMessageStore{}, newFakeFileStore(), newFakeBoardStore(), newFakeUserStore(),
-		newFakeLoginStore(), newFakeInsightStore(), newFakeFocusStore(), newFakeNoticeStore(), newTestVault(t), feed,
-		"http://localhost:5173", false)
+	s := NewServer(log, Settings{Version: "test", StartedAt: focusNow, AllowedOrigin: "http://localhost:5173", SecureCookies: false},
+		Stores{
+			Devices:   newFakeDeviceStore(),
+			Sessions:  &fakeSessionStore{},
+			Goals:     newFakeGoalStore(),
+			Messages:  &fakeMessageStore{},
+			Files:     newFakeFileStore(),
+			Board:     newFakeBoardStore(),
+			Users:     newFakeUserStore(),
+			Logins:    newFakeLoginStore(),
+			Insights:  newFakeInsightStore(),
+			Focus:     newFakeFocusStore(),
+			Notices:   newFakeNoticeStore(),
+			Roster:    newFakeRosterStore(),
+			Classes:   newFakeClassStore(),
+			Materials: newFakeMaterialStore(),
+			Payments:  newFakePaymentStore(),
+		}, newTestVault(t), feed)
 	s.now = func() time.Time { return focusNow }
 
 	startFocus(t, s, `{"kind":"focus"}`)

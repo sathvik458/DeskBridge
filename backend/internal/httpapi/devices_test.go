@@ -120,7 +120,7 @@ func TestRegisterDevice(t *testing.T) {
 }
 
 // The owner comes from the sign-in, never from the body, so a student cannot
-// register a device in the supporter's name.
+// register a device in the tutor's name.
 func TestRegisterDeviceIgnoresTheOwnerInTheBody(t *testing.T) {
 	devices := newFakeDeviceStore()
 	s := newTestServerWithStore(t, time.Now(), devices)

@@ -38,7 +38,7 @@ func (s *Server) handleLiveStream(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, ": connected\n\n")
 	flusher.Flush()
 
-	mail, stopWatching := s.feed.Watch()
+	mail, stopWatching := s.feed.Watch(userOf(r).ID)
 	defer stopWatching()
 
 	s.log.Info("stream opened", "watching", s.feed.Watching(), "remote", r.RemoteAddr)

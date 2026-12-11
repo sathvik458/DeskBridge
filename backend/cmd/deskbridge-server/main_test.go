@@ -66,3 +66,16 @@ func TestTheFrontendCannotReachOutsideItsFolder(t *testing.T) {
 		t.Error("a file outside the build folder was served")
 	}
 }
+
+func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
+	rec := get(secureHeaders(fakeAPI), "/")
+
+	for _, name := range []string{"Content-Security-Policy", "X-Frame-Options", "X-Content-Type-Options"} {
+		if rec.Header().Get(name) == "" {
+			t.Errorf("%s is missing", name)
+		}
+	}
+	if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+		t.Error("the page can still be framed")
+	}
+}

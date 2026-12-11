@@ -166,7 +166,7 @@ func scanUser(src scanner) (User, error) {
 	return user, nil
 }
 
-// OneStudent is the seam where a real supporter-to-student pairing will go. The
+// OneStudent is the seam where a real tutor-to-student pairing will go. The
 // app has exactly one student today, so the role is enough to find them.
 func (s *Store) OneStudent(ctx context.Context) (User, error) {
 	row := s.db.QueryRowContext(ctx,

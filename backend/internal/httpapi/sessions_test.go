@@ -18,6 +18,7 @@ type fakeSessionStore struct {
 	current  *store.Session
 	history  []store.Session
 	err      error
+	moveErr  error
 	lastMove string
 }
 
@@ -36,6 +37,21 @@ func (f *fakeSessionStore) StartSession(_ context.Context, session store.Session
 	f.current = &session
 
 	return session, nil
+}
+
+func (f *fakeSessionStore) Session(_ context.Context, id string) (store.Session, error) {
+	if f.err != nil {
+		return store.Session{}, f.err
+	}
+	if f.current != nil && f.current.ID == id {
+		return *f.current, nil
+	}
+	for _, old := range f.history {
+		if old.ID == id {
+			return old, nil
+		}
+	}
+	return store.Session{}, store.ErrNotFound
 }
 
 func (f *fakeSessionStore) CurrentSession(context.Context, string) (store.Session, error) {
@@ -73,6 +89,10 @@ func (f *fakeSessionStore) move(name, id, status string) (store.Session, error) 
 	}
 	if f.current == nil || f.current.ID != id {
 		return store.Session{}, store.ErrNotFound
+	}
+
+	if f.moveErr != nil {
+		return store.Session{}, f.moveErr
 	}
 
 	f.lastMove = name
@@ -189,7 +209,10 @@ func TestTransitionOnUnknownSessionIs404(t *testing.T) {
 }
 
 func TestBadTransitionIsAConflict(t *testing.T) {
-	sessions := &fakeSessionStore{err: store.ErrBadTransition}
+	sessions := &fakeSessionStore{
+		current: &store.Session{ID: "s1", UserID: studentID, Status: store.SessionActive},
+		moveErr: store.ErrBadTransition,
+	}
 	s := newSessionServer(t, sessions)
 
 	if rec := post(t, s, "/api/sessions/s1/resume", ""); rec.Code != http.StatusConflict {

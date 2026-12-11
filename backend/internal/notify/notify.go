@@ -26,6 +26,11 @@ var worth = []string{
 	live.SessionStarted,
 	live.SessionEnded,
 	live.FocusChanged,
+	live.TimingAsked,
+	live.ClassChanged,
+	live.ClassSoon,
+	live.ClassStarting,
+	live.MaterialAdded,
 }
 
 func Worth() []string {
@@ -66,6 +71,22 @@ func Compose(kind string, body map[string]any) (Note, bool) {
 			return Note{}, false
 		}
 		return Note{Line: "Finished a focus stretch", Tag: kind + ":finished"}, true
+
+	case live.TimingAsked:
+		return Note{Line: withSnippet("Asked for a class time", body), Tag: tagPerSender(kind, body)}, true
+
+	case live.ClassChanged:
+		return Note{Line: withName("Timetable changed", body), Tag: kind}, true
+
+	// Tagged per meeting, so two classes on one evening keep their own reminders.
+	case live.ClassSoon:
+		return Note{Line: withName("Class in 5 minutes", body), Tag: kind + ":" + text(body, "meeting_id")}, true
+
+	case live.ClassStarting:
+		return Note{Line: withName("Class is starting", body), Tag: kind + ":" + text(body, "meeting_id")}, true
+
+	case live.MaterialAdded:
+		return Note{Line: withName("New class material", body), Tag: kind}, true
 	}
 
 	return Note{}, false

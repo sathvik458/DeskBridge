@@ -67,10 +67,8 @@ func newGoalResponse(goal store.Goal) goalResponse {
 }
 
 func (s *Server) handleListGoals(w http.ResponseWriter, r *http.Request) {
-	who, err := s.studying(r)
-	if err != nil {
-		s.log.Error("finding whose study data this is", "error", err)
-		s.writeError(w, http.StatusInternalServerError, "could not work out whose desk this is")
+	who, ok := s.whoseDesk(w, r)
+	if !ok {
 		return
 	}
 
@@ -100,10 +98,8 @@ func (s *Server) handleListGoals(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateGoal(w http.ResponseWriter, r *http.Request) {
-	who, err := s.studying(r)
-	if err != nil {
-		s.log.Error("finding whose study data this is", "error", err)
-		s.writeError(w, http.StatusInternalServerError, "could not work out whose desk this is")
+	who, ok := s.whoseDesk(w, r)
+	if !ok {
 		return
 	}
 
@@ -137,7 +133,7 @@ func (s *Server) handleCreateGoal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.tell(r, live.GoalChanged, map[string]any{"goal_id": goal.ID, "date": goal.GoalDate})
+	s.tell(r, live.GoalChanged, map[string]any{"goal_id": goal.ID, "date": goal.GoalDate}, s.deskPeople(r, goal.UserID))
 
 	s.writeJSON(w, http.StatusCreated, newGoalResponse(goal))
 }
@@ -160,6 +156,11 @@ func (s *Server) handleUpdateGoal(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Error("looking up goal", "goal_id", id, "error", err)
 		s.writeError(w, http.StatusInternalServerError, "could not look up the goal")
+		return
+	}
+
+	if !s.mayTouch(r, existing.UserID) {
+		s.writeError(w, http.StatusNotFound, "goal not found")
 		return
 	}
 
@@ -188,7 +189,7 @@ func (s *Server) handleUpdateGoal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.tell(r, live.GoalChanged, map[string]any{"goal_id": updated.ID, "date": updated.GoalDate})
+	s.tell(r, live.GoalChanged, map[string]any{"goal_id": updated.ID, "date": updated.GoalDate}, s.deskPeople(r, updated.UserID))
 
 	s.writeJSON(w, http.StatusOK, newGoalResponse(updated))
 }
@@ -204,6 +205,10 @@ func (s *Server) handleReopenGoal(w http.ResponseWriter, r *http.Request) {
 func (s *Server) setGoalDone(w http.ResponseWriter, r *http.Request, done bool) {
 	id := r.PathValue("id")
 
+	if !s.ownsGoal(w, r, id) {
+		return
+	}
+
 	goal, err := s.goals.SetGoalDone(r.Context(), id, done)
 	if errors.Is(err, store.ErrNotFound) {
 		s.writeError(w, http.StatusNotFound, "goal not found")
@@ -215,7 +220,7 @@ func (s *Server) setGoalDone(w http.ResponseWriter, r *http.Request, done bool) 
 		return
 	}
 
-	s.tell(r, live.GoalChanged, map[string]any{"goal_id": goal.ID, "done": done})
+	s.tell(r, live.GoalChanged, map[string]any{"goal_id": goal.ID, "done": done}, s.deskPeople(r, goal.UserID))
 
 	s.writeJSON(w, http.StatusOK, newGoalResponse(goal))
 }
@@ -223,7 +228,18 @@ func (s *Server) setGoalDone(w http.ResponseWriter, r *http.Request, done bool) 
 func (s *Server) handleDeleteGoal(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	err := s.goals.DeleteGoal(r.Context(), id)
+	goal, err := s.goals.Goal(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !s.mayTouch(r, goal.UserID)) {
+		s.writeError(w, http.StatusNotFound, "goal not found")
+		return
+	}
+	if err != nil {
+		s.log.Error("looking up goal", "goal_id", id, "error", err)
+		s.writeError(w, http.StatusInternalServerError, "could not delete the goal")
+		return
+	}
+
+	err = s.goals.DeleteGoal(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
 		s.writeError(w, http.StatusNotFound, "goal not found")
 		return
@@ -234,7 +250,23 @@ func (s *Server) handleDeleteGoal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.tell(r, live.GoalChanged, map[string]any{"goal_id": id, "deleted": true})
+	s.tell(r, live.GoalChanged, map[string]any{"goal_id": id, "deleted": true}, s.deskPeople(r, goal.UserID))
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// ownsGoal answers a goal that is not yours exactly like one that does not exist, so
+// an id cannot be used to learn what belongs to whom.
+func (s *Server) ownsGoal(w http.ResponseWriter, r *http.Request, id string) bool {
+	goal, err := s.goals.Goal(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !s.mayTouch(r, goal.UserID)) {
+		s.writeError(w, http.StatusNotFound, "goal not found")
+		return false
+	}
+	if err != nil {
+		s.log.Error("looking up goal", "goal_id", id, "error", err)
+		s.writeError(w, http.StatusInternalServerError, "could not update the goal")
+		return false
+	}
+	return true
 }

@@ -20,7 +20,24 @@ func discardTestLogger() *slog.Logger {
 func TestRequestLoggingRecordsOutcome(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
-	s := NewServer(log, "test", time.Now(), newFakeDeviceStore(), &fakeSessionStore{}, newFakeGoalStore(), &fakeMessageStore{}, newFakeFileStore(), newFakeBoardStore(), newFakeUserStore(), newFakeLoginStore(), newFakeInsightStore(), newFakeFocusStore(), newFakeNoticeStore(), newTestVault(t), live.NewFeed(discardTestLogger()), "", false)
+	s := NewServer(log, Settings{Version: "test", StartedAt: time.Now(), AllowedOrigin: "", SecureCookies: false},
+		Stores{
+			Devices:   newFakeDeviceStore(),
+			Sessions:  &fakeSessionStore{},
+			Goals:     newFakeGoalStore(),
+			Messages:  &fakeMessageStore{},
+			Files:     newFakeFileStore(),
+			Board:     newFakeBoardStore(),
+			Users:     newFakeUserStore(),
+			Logins:    newFakeLoginStore(),
+			Insights:  newFakeInsightStore(),
+			Focus:     newFakeFocusStore(),
+			Notices:   newFakeNoticeStore(),
+			Roster:    newFakeRosterStore(),
+			Classes:   newFakeClassStore(),
+			Materials: newFakeMaterialStore(),
+			Payments:  newFakePaymentStore(),
+		}, newTestVault(t), live.NewFeed(discardTestLogger()))
 
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	rec := httptest.NewRecorder()
@@ -38,7 +55,24 @@ func TestRequestLoggingRecordsOutcome(t *testing.T) {
 func TestStatusRecorderCapturesNon200(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
-	s := NewServer(log, "test", time.Now(), newFakeDeviceStore(), &fakeSessionStore{}, newFakeGoalStore(), &fakeMessageStore{}, newFakeFileStore(), newFakeBoardStore(), newFakeUserStore(), newFakeLoginStore(), newFakeInsightStore(), newFakeFocusStore(), newFakeNoticeStore(), newTestVault(t), live.NewFeed(discardTestLogger()), "", false)
+	s := NewServer(log, Settings{Version: "test", StartedAt: time.Now(), AllowedOrigin: "", SecureCookies: false},
+		Stores{
+			Devices:   newFakeDeviceStore(),
+			Sessions:  &fakeSessionStore{},
+			Goals:     newFakeGoalStore(),
+			Messages:  &fakeMessageStore{},
+			Files:     newFakeFileStore(),
+			Board:     newFakeBoardStore(),
+			Users:     newFakeUserStore(),
+			Logins:    newFakeLoginStore(),
+			Insights:  newFakeInsightStore(),
+			Focus:     newFakeFocusStore(),
+			Notices:   newFakeNoticeStore(),
+			Roster:    newFakeRosterStore(),
+			Classes:   newFakeClassStore(),
+			Materials: newFakeMaterialStore(),
+			Payments:  newFakePaymentStore(),
+		}, newTestVault(t), live.NewFeed(discardTestLogger()))
 
 	req := httptest.NewRequest(http.MethodGet, "/nope", nil)
 	rec := httptest.NewRecorder()
@@ -66,7 +100,24 @@ func TestStatusRecorderDefaultsTo200(t *testing.T) {
 }
 
 func TestPreflightIsAnsweredForTheAllowedOrigin(t *testing.T) {
-	s := NewServer(discardTestLogger(), "test", time.Now(), newFakeDeviceStore(), &fakeSessionStore{}, newFakeGoalStore(), &fakeMessageStore{}, newFakeFileStore(), newFakeBoardStore(), newFakeUserStore(), newFakeLoginStore(), newFakeInsightStore(), newFakeFocusStore(), newFakeNoticeStore(), newTestVault(t), live.NewFeed(discardTestLogger()), "http://localhost:5173", false)
+	s := NewServer(discardTestLogger(), Settings{Version: "test", StartedAt: time.Now(), AllowedOrigin: "http://localhost:5173", SecureCookies: false},
+		Stores{
+			Devices:   newFakeDeviceStore(),
+			Sessions:  &fakeSessionStore{},
+			Goals:     newFakeGoalStore(),
+			Messages:  &fakeMessageStore{},
+			Files:     newFakeFileStore(),
+			Board:     newFakeBoardStore(),
+			Users:     newFakeUserStore(),
+			Logins:    newFakeLoginStore(),
+			Insights:  newFakeInsightStore(),
+			Focus:     newFakeFocusStore(),
+			Notices:   newFakeNoticeStore(),
+			Roster:    newFakeRosterStore(),
+			Classes:   newFakeClassStore(),
+			Materials: newFakeMaterialStore(),
+			Payments:  newFakePaymentStore(),
+		}, newTestVault(t), live.NewFeed(discardTestLogger()))
 
 	req := signedIn(httptest.NewRequest(http.MethodOptions, "/api/devices", nil))
 	req.Header.Set("Origin", "http://localhost:5173")
@@ -100,7 +151,24 @@ func TestPreflightAllowsTheGuardHeaderAndPut(t *testing.T) {
 }
 
 func TestOtherOriginsGetNoCORSHeaders(t *testing.T) {
-	s := NewServer(discardTestLogger(), "test", time.Now(), newFakeDeviceStore(), &fakeSessionStore{}, newFakeGoalStore(), &fakeMessageStore{}, newFakeFileStore(), newFakeBoardStore(), newFakeUserStore(), newFakeLoginStore(), newFakeInsightStore(), newFakeFocusStore(), newFakeNoticeStore(), newTestVault(t), live.NewFeed(discardTestLogger()), "http://localhost:5173", false)
+	s := NewServer(discardTestLogger(), Settings{Version: "test", StartedAt: time.Now(), AllowedOrigin: "http://localhost:5173", SecureCookies: false},
+		Stores{
+			Devices:   newFakeDeviceStore(),
+			Sessions:  &fakeSessionStore{},
+			Goals:     newFakeGoalStore(),
+			Messages:  &fakeMessageStore{},
+			Files:     newFakeFileStore(),
+			Board:     newFakeBoardStore(),
+			Users:     newFakeUserStore(),
+			Logins:    newFakeLoginStore(),
+			Insights:  newFakeInsightStore(),
+			Focus:     newFakeFocusStore(),
+			Notices:   newFakeNoticeStore(),
+			Roster:    newFakeRosterStore(),
+			Classes:   newFakeClassStore(),
+			Materials: newFakeMaterialStore(),
+			Payments:  newFakePaymentStore(),
+		}, newTestVault(t), live.NewFeed(discardTestLogger()))
 
 	req := signedIn(httptest.NewRequest(http.MethodGet, "/api/devices", nil))
 	req.Header.Set("Origin", "https://somewhere-else.example")

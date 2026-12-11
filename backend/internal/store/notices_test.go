@@ -25,7 +25,7 @@ func leave(t *testing.T, s *Store, id, userID, tag, body string) Notice {
 
 func TestANoticeIsWaitingAfterwards(t *testing.T) {
 	s := newTestStore(t)
-	seedUser(t, s, "u1", "mum", "supporter")
+	seedUser(t, s, "u1", "mum", "tutor")
 
 	left := leave(t, s, "n1", "u1", "help.raised", "stuck on question 4")
 
@@ -44,7 +44,7 @@ func TestANoticeIsWaitingAfterwards(t *testing.T) {
 
 func TestTheSameThingTwiceIsOneNotice(t *testing.T) {
 	s := newTestStore(t)
-	seedUser(t, s, "u1", "mum", "supporter")
+	seedUser(t, s, "u1", "mum", "tutor")
 
 	first := leave(t, s, "n1", "u1", "help.raised", "stuck")
 	again := leave(t, s, "n2", "u1", "help.raised", "still stuck")
@@ -62,7 +62,7 @@ func TestTheSameThingTwiceIsOneNotice(t *testing.T) {
 
 func TestDifferentTagsStayApart(t *testing.T) {
 	s := newTestStore(t)
-	seedUser(t, s, "u1", "mum", "supporter")
+	seedUser(t, s, "u1", "mum", "tutor")
 
 	leave(t, s, "n1", "u1", "help.raised", "stuck")
 	leave(t, s, "n2", "u1", "message.sent", "hello")
@@ -79,7 +79,7 @@ func TestDifferentTagsStayApart(t *testing.T) {
 // Past the window the same thing is news again rather than a bigger count.
 func TestAnOldNoticeIsNotBumped(t *testing.T) {
 	s := newTestStore(t)
-	seedUser(t, s, "u1", "mum", "supporter")
+	seedUser(t, s, "u1", "mum", "tutor")
 
 	leave(t, s, "n1", "u1", "help.raised", "stuck")
 
@@ -95,7 +95,7 @@ func TestAnOldNoticeIsNotBumped(t *testing.T) {
 func TestASeenNoticeIsNotBumped(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
-	seedUser(t, s, "u1", "mum", "supporter")
+	seedUser(t, s, "u1", "mum", "tutor")
 
 	leave(t, s, "n1", "u1", "help.raised", "stuck")
 
@@ -111,7 +111,7 @@ func TestASeenNoticeIsNotBumped(t *testing.T) {
 
 func TestNoticesAreOnlyYourOwn(t *testing.T) {
 	s := newTestStore(t)
-	seedUser(t, s, "u1", "mum", "supporter")
+	seedUser(t, s, "u1", "mum", "tutor")
 	seedUser(t, s, "u2", "kid", "student")
 
 	leave(t, s, "n1", "u1", "help.raised", "stuck")
@@ -121,14 +121,14 @@ func TestNoticesAreOnlyYourOwn(t *testing.T) {
 		t.Fatalf("UnseenNotices() returned an unexpected error: %v", err)
 	}
 	if count != 0 {
-		t.Errorf("the student sees %d of the supporter's notices, want 0", count)
+		t.Errorf("the student sees %d of the tutor's notices, want 0", count)
 	}
 }
 
 func TestMarkingSeenClearsTheCount(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
-	seedUser(t, s, "u1", "mum", "supporter")
+	seedUser(t, s, "u1", "mum", "tutor")
 
 	leave(t, s, "n1", "u1", "help.raised", "stuck")
 	leave(t, s, "n2", "u1", "message.sent", "hello")
@@ -150,7 +150,7 @@ func TestMarkingSeenClearsTheCount(t *testing.T) {
 func TestOldNoticesAreSweptAway(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
-	seedUser(t, s, "u1", "mum", "supporter")
+	seedUser(t, s, "u1", "mum", "tutor")
 
 	leave(t, s, "n1", "u1", "help.raised", "stuck")
 

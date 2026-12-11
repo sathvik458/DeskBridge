@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/sathvik458/deskbridge/backend/internal/limit"
@@ -23,6 +24,7 @@ type DeviceStore interface {
 
 type SessionStore interface {
 	StartSession(ctx context.Context, session store.Session) (store.Session, error)
+	Session(ctx context.Context, id string) (store.Session, error)
 	CurrentSession(ctx context.Context, userID string) (store.Session, error)
 	Sessions(ctx context.Context, userID string, limit int) ([]store.Session, error)
 	PauseSession(ctx context.Context, id string) (store.Session, error)
@@ -41,10 +43,13 @@ type GoalStore interface {
 
 type MessageStore interface {
 	CreateMessage(ctx context.Context, message store.Message) (store.Message, error)
-	Messages(ctx context.Context, limit int) ([]store.Message, error)
-	UnreadNotFrom(ctx context.Context, viewerID string) ([]store.Message, error)
-	MarkMessageRead(ctx context.Context, id string) (store.Message, error)
-	MarkAllReadNotFrom(ctx context.Context, viewerID string) (int, error)
+	Message(ctx context.Context, id string) (store.Message, error)
+	ThreadWith(ctx context.Context, studentID string, limit int) ([]store.Message, error)
+	UnreadFor(ctx context.Context, viewerID, studentID string) ([]store.Message, error)
+	Threads(ctx context.Context, tutorID string) ([]store.Thread, error)
+	MarkMessageRead(ctx context.Context, id, readerID string) (store.Message, error)
+	MarkThreadRead(ctx context.Context, viewerID, studentID string) (int, error)
+	Announce(ctx context.Context, all []store.Message) error
 }
 
 type FileStore interface {
@@ -56,6 +61,7 @@ type FileStore interface {
 
 type FocusStore interface {
 	StartFocus(ctx context.Context, run store.FocusRun) (store.FocusRun, error)
+	FocusRun(ctx context.Context, id string) (store.FocusRun, error)
 	CurrentFocus(ctx context.Context, userID string) (store.FocusRun, error)
 	CloseFocus(ctx context.Context, id, outcome string) (store.FocusRun, error)
 	FinishedFocusBetween(ctx context.Context, userID string, from, to time.Time) (int, error)
@@ -96,6 +102,55 @@ type NoticeStore interface {
 	SetMute(ctx context.Context, userID, kind string, muted bool) error
 }
 
+type RosterStore interface {
+	AddStudent(ctx context.Context, e store.Enrolment, codeHash string, codeExpires time.Time) (store.Enrolment, error)
+	Enrolment(ctx context.Context, studentID string) (store.Enrolment, error)
+	Roster(ctx context.Context, tutorID string, withArchived bool) ([]store.Enrolment, error)
+	UpdateEnrolment(ctx context.Context, e store.Enrolment) (store.Enrolment, error)
+	SetArchived(ctx context.Context, studentID string, archived bool) (store.Enrolment, error)
+	SetSetupCode(ctx context.Context, studentID, codeHash string, expires time.Time) error
+	UseSetupCode(ctx context.Context, username string, matches func(hash string) bool, passHash string) (store.User, error)
+	UsernameTaken(ctx context.Context, username string) (bool, error)
+}
+
+type ClassStore interface {
+	CreateClass(ctx context.Context, c store.Class) (store.Class, error)
+	UpdateClass(ctx context.Context, c store.Class) (store.Class, error)
+	ArchiveClass(ctx context.Context, id string) error
+	Class(ctx context.Context, id string) (store.Class, error)
+	Classes(ctx context.Context, tutorID string) ([]store.Class, error)
+	ClassesFor(ctx context.Context, studentID string) ([]store.Class, error)
+	PlanAhead(ctx context.Context, c store.Class, until time.Time) (int, error)
+	Sitting(ctx context.Context, id, viewerID string) (store.Sitting, error)
+	SittingsFor(ctx context.Context, tutorID string, from, to time.Time) ([]store.Sitting, error)
+	SittingsOf(ctx context.Context, studentID string, from, to time.Time) ([]store.Sitting, error)
+	SetCancelled(ctx context.Context, meetingID string, cancelled bool) error
+	Register(ctx context.Context, meetingID string) ([]store.Seat, error)
+	Attend(ctx context.Context, meetingID, studentID, how string) error
+	Unattend(ctx context.Context, meetingID, studentID string) error
+	Expects(ctx context.Context, meetingID, studentID string) (bool, error)
+	Audience(ctx context.Context, meetingID string) ([]string, error)
+}
+
+type MaterialStore interface {
+	AddMaterial(ctx context.Context, m store.Material) (store.Material, error)
+	Material(ctx context.Context, id string) (store.Material, error)
+	Library(ctx context.Context, viewerID, role string) ([]store.Shelved, error)
+	MaterialsFor(ctx context.Context, meetingID string) ([]store.Material, error)
+	AddPiece(ctx context.Context, id string, index int, size int64) error
+	FinishRecording(ctx context.Context, id string) (store.Material, error)
+	RemoveMaterial(ctx context.Context, id string) (store.Material, error)
+}
+
+type PaymentStore interface {
+	AddPayment(ctx context.Context, p store.Payment) (store.Payment, error)
+	Payment(ctx context.Context, id string) (store.Payment, error)
+	RemovePayment(ctx context.Context, id string) error
+	PaymentsForMonth(ctx context.Context, tutorID, month string) ([]store.Payment, error)
+	PaymentsOf(ctx context.Context, studentID string) ([]store.Payment, error)
+	Received(ctx context.Context, tutorID, fromMonth string) ([]store.MonthTotal, error)
+}
+
 type BoardStore interface {
 	AddMark(ctx context.Context, mark store.Mark) (store.Mark, error)
 	MarksSince(ctx context.Context, since int64, limit int) ([]store.Mark, error)
@@ -120,6 +175,11 @@ type Server struct {
 	insights      InsightStore
 	focus         FocusStore
 	notices       NoticeStore
+	roster        RosterStore
+	classes       ClassStore
+	materials     MaterialStore
+	payments      PaymentStore
+	recording     sync.Mutex
 	vault         *vault.Vault
 	secureCookies bool
 	byName        *limit.Limiter
@@ -129,31 +189,62 @@ type Server struct {
 	now           func() time.Time
 }
 
-func NewServer(log *slog.Logger, version string, startedAt time.Time, devices DeviceStore, sessions SessionStore, goals GoalStore, messages MessageStore, files FileStore, board BoardStore, users UserStore, logins LoginStore, insights InsightStore, focus FocusStore, notices NoticeStore, vault *vault.Vault, feed *live.Feed, allowedOrigin string, secureCookies bool) *Server {
+// Stores is every piece of storage the server reads and writes. Each field is an
+// interface declared in this package, so a test fills in only what it touches.
+type Stores struct {
+	Devices   DeviceStore
+	Sessions  SessionStore
+	Goals     GoalStore
+	Messages  MessageStore
+	Files     FileStore
+	Board     BoardStore
+	Users     UserStore
+	Logins    LoginStore
+	Insights  InsightStore
+	Focus     FocusStore
+	Notices   NoticeStore
+	Roster    RosterStore
+	Classes   ClassStore
+	Materials MaterialStore
+	Payments  PaymentStore
+}
+
+type Settings struct {
+	Version       string
+	StartedAt     time.Time
+	AllowedOrigin string
+	SecureCookies bool
+}
+
+func NewServer(log *slog.Logger, set Settings, data Stores, shelf *vault.Vault, feed *live.Feed) *Server {
 	return &Server{
 		log:           log,
-		version:       version,
-		startedAt:     startedAt,
-		devices:       devices,
-		sessions:      sessions,
-		goals:         goals,
-		messages:      messages,
-		files:         files,
-		board:         board,
-		users:         users,
-		logins:        logins,
-		insights:      insights,
-		focus:         focus,
-		notices:       notices,
-		vault:         vault,
-		secureCookies: secureCookies,
+		version:       set.Version,
+		startedAt:     set.StartedAt,
+		devices:       data.Devices,
+		sessions:      data.Sessions,
+		goals:         data.Goals,
+		messages:      data.Messages,
+		files:         data.Files,
+		board:         data.Board,
+		users:         data.Users,
+		logins:        data.Logins,
+		insights:      data.Insights,
+		focus:         data.Focus,
+		notices:       data.Notices,
+		roster:        data.Roster,
+		classes:       data.Classes,
+		materials:     data.Materials,
+		payments:      data.Payments,
+		vault:         shelf,
+		secureCookies: set.SecureCookies,
 		// A person fumbling their own password gets a few tries; a script working
 		// through a wordlist against one account does not. The host limit is the
 		// wider net for someone spraying many usernames from one place.
 		byName:        limit.New(5, 30*time.Second),
 		byHost:        limit.New(20, 10*time.Second),
 		feed:          feed,
-		allowedOrigin: allowedOrigin,
+		allowedOrigin: set.AllowedOrigin,
 		now:           func() time.Time { return time.Now().UTC() },
 	}
 }
@@ -173,6 +264,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/auth/claim", s.handleClaim)
 	mux.HandleFunc("POST /api/auth/signin", s.handleSignIn)
 	mux.HandleFunc("POST /api/auth/signout", s.handleSignOut)
+	mux.HandleFunc("POST /api/auth/join", s.handleJoin)
 
 	gated := http.NewServeMux()
 
@@ -184,6 +276,11 @@ func (s *Server) Routes() http.Handler {
 	gated.HandleFunc("POST /api/auth/password", s.handleChangePassword)
 
 	gated.HandleFunc("POST /api/devices/register", s.handleRegisterDevice)
+	gated.HandleFunc("GET /api/students", s.tutorsOnly(s.handleRoster))
+	gated.HandleFunc("POST /api/students", s.tutorsOnly(s.handleAddStudent))
+	gated.HandleFunc("PATCH /api/students/{id}", s.tutorsOnly(s.handleEditStudent))
+	gated.HandleFunc("POST /api/students/{id}/code", s.tutorsOnly(s.handleNewCode))
+
 	gated.HandleFunc("GET /api/devices", s.handleListDevices)
 	gated.HandleFunc("GET /api/devices/{id}", s.handleGetDevice)
 	gated.HandleFunc("POST /api/devices/{id}/heartbeat", s.handleDeviceHeartbeat)
@@ -207,6 +304,31 @@ func (s *Server) Routes() http.Handler {
 	gated.HandleFunc("POST /api/messages", s.handleCreateMessage)
 	gated.HandleFunc("POST /api/messages/read", s.handleMarkAllRead)
 	gated.HandleFunc("POST /api/messages/{id}/read", s.handleMarkMessageRead)
+	gated.HandleFunc("GET /api/classes", s.handleClasses)
+	gated.HandleFunc("POST /api/classes", s.tutorsOnly(s.handleAddClass))
+	gated.HandleFunc("PUT /api/classes/{id}", s.tutorsOnly(s.handleEditClass))
+	gated.HandleFunc("DELETE /api/classes/{id}", s.tutorsOnly(s.handleEndClass))
+	gated.HandleFunc("GET /api/meetings", s.handleMeetings)
+	gated.HandleFunc("GET /api/meetings/{id}", s.handleMeeting)
+	gated.HandleFunc("POST /api/meetings/{id}/join", s.handleJoinMeeting)
+	gated.HandleFunc("POST /api/meetings/{id}/attendance", s.tutorsOnly(s.handleMark))
+	gated.HandleFunc("POST /api/meetings/{id}/cancel", s.tutorsOnly(s.handleCancelMeeting))
+	gated.HandleFunc("GET /api/library", s.handleLibrary)
+	gated.HandleFunc("GET /api/meetings/{id}/materials", s.handleMeetingMaterials)
+	gated.HandleFunc("POST /api/meetings/{id}/materials", s.tutorsOnly(s.handleUploadMaterial))
+	gated.HandleFunc("POST /api/meetings/{id}/recordings", s.tutorsOnly(s.handleStartRecording))
+	gated.HandleFunc("PUT /api/materials/{id}/pieces/{n}", s.tutorsOnly(s.handlePiece))
+	gated.HandleFunc("POST /api/materials/{id}/finish", s.tutorsOnly(s.handleFinishRecording))
+	gated.HandleFunc("GET /api/materials/{id}/view", s.handleView)
+	gated.HandleFunc("DELETE /api/materials/{id}", s.tutorsOnly(s.handleDeleteMaterial))
+	gated.HandleFunc("GET /api/payments", s.tutorsOnly(s.handleMonth))
+	gated.HandleFunc("POST /api/payments", s.tutorsOnly(s.handleAddPayment))
+	gated.HandleFunc("DELETE /api/payments/{id}", s.tutorsOnly(s.handleDeletePayment))
+	gated.HandleFunc("GET /api/payments/received", s.tutorsOnly(s.handleReceived))
+	gated.HandleFunc("GET /api/payments/mine", s.handleMyPayments)
+	gated.HandleFunc("POST /api/messages/{id}/accept", s.tutorsOnly(s.handleAcceptTime))
+	gated.HandleFunc("GET /api/threads", s.tutorsOnly(s.handleThreads))
+	gated.HandleFunc("POST /api/announcements", s.tutorsOnly(s.handleAnnounce))
 
 	gated.HandleFunc("GET /api/files", s.handleListFiles)
 	gated.HandleFunc("POST /api/files", s.handleUploadFile)
@@ -217,7 +339,7 @@ func (s *Server) Routes() http.Handler {
 	gated.HandleFunc("GET /api/board/marks", s.handleBoardMarks)
 	gated.HandleFunc("POST /api/board/marks", s.handleDrawStroke)
 	gated.HandleFunc("DELETE /api/board/marks/{id}", s.handleEraseStroke)
-	gated.HandleFunc("POST /api/board/clear", s.handleClearBoard)
+	gated.HandleFunc("POST /api/board/clear", s.tutorsOnly(s.handleClearBoard))
 
 	gated.HandleFunc("GET /api/insights", s.handleInsights)
 

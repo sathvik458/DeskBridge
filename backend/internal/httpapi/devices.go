@@ -112,7 +112,7 @@ func (s *Server) handleRegisterDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.tell(r, live.DeviceChanged, map[string]any{"device_id": device.ID, "status": device.Status})
+	s.tell(r, live.DeviceChanged, map[string]any{"device_id": device.ID, "status": device.Status}, s.deskPeople(r, me.ID))
 
 	s.writeJSON(w, http.StatusOK, newDeviceResponse(device))
 }
@@ -125,9 +125,13 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A student sees their own devices and the server; the tutor sees everyone's.
+	me := userOf(r)
 	responses := make([]deviceResponse, 0, len(devices))
 	for _, device := range devices {
-		responses = append(responses, newDeviceResponse(device))
+		if me.Role == store.RoleTutor || device.UserID == nil || *device.UserID == me.ID {
+			responses = append(responses, newDeviceResponse(device))
+		}
 	}
 
 	s.writeJSON(w, http.StatusOK, responses)
@@ -137,6 +141,9 @@ func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
 	device, err := s.devices.Device(r.Context(), id)
+	if me := userOf(r); err == nil && me.Role != store.RoleTutor && device.UserID != nil && *device.UserID != me.ID {
+		err = store.ErrNotFound
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		s.writeError(w, http.StatusNotFound, "device not found")
 		return
@@ -153,7 +160,14 @@ func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeviceHeartbeat(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
-	err := s.devices.RecordHeartbeat(r.Context(), id)
+	// Only the device's owner keeps it marked online.
+	device, err := s.devices.Device(r.Context(), id)
+	if err == nil && device.UserID != nil && *device.UserID != userOf(r).ID {
+		err = store.ErrNotFound
+	}
+	if err == nil {
+		err = s.devices.RecordHeartbeat(r.Context(), id)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		s.writeError(w, http.StatusNotFound, "device not found")
 		return

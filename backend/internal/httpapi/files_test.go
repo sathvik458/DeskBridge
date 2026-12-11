@@ -87,9 +87,24 @@ func newFileServer(t *testing.T, files FileStore, shelf *vault.Vault, feed *live
 
 	log := discardTestLogger()
 
-	return NewServer(log, "test", time.Now(), newFakeDeviceStore(), &fakeSessionStore{},
-		newFakeGoalStore(), &fakeMessageStore{}, files, newFakeBoardStore(), newFakeUserStore(), newFakeLoginStore(), newFakeInsightStore(), newFakeFocusStore(), newFakeNoticeStore(), shelf, feed,
-		"http://localhost:5173", false)
+	return NewServer(log, Settings{Version: "test", StartedAt: time.Now(), AllowedOrigin: "http://localhost:5173", SecureCookies: false},
+		Stores{
+			Devices:   newFakeDeviceStore(),
+			Sessions:  &fakeSessionStore{},
+			Goals:     newFakeGoalStore(),
+			Messages:  &fakeMessageStore{},
+			Files:     files,
+			Board:     newFakeBoardStore(),
+			Users:     newFakeUserStore(),
+			Logins:    newFakeLoginStore(),
+			Insights:  newFakeInsightStore(),
+			Focus:     newFakeFocusStore(),
+			Notices:   newFakeNoticeStore(),
+			Roster:    newFakeRosterStore(),
+			Classes:   newFakeClassStore(),
+			Materials: newFakeMaterialStore(),
+			Payments:  newFakePaymentStore(),
+		}, shelf, feed)
 }
 
 func uploadBody(t *testing.T, name, category, body string) (io.Reader, string) {
@@ -304,7 +319,7 @@ func TestUploadDoesNotLeaveTheBytesWhenTheRowFails(t *testing.T) {
 
 func TestUploadAnnouncesOnTheFeed(t *testing.T) {
 	feed := live.NewFeed(discardTestLogger())
-	events, stop := feed.Watch()
+	events, stop := feed.Watch(studentID)
 	defer stop()
 
 	s := newFileServer(t, newFakeFileStore(), newTestVault(t), feed)
@@ -507,7 +522,7 @@ func TestDeleteAnnouncesOnTheFeed(t *testing.T) {
 
 	created := decodeFile(t, postUpload(t, s, "thermo.pdf", store.ShelfNotes, "chapter four"))
 
-	events, stop := feed.Watch()
+	events, stop := feed.Watch(studentID)
 	defer stop()
 
 	if rec := doRequest(t, s, http.MethodDelete, "/api/files/"+created.ID); rec.Code != http.StatusNoContent {

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -33,26 +34,36 @@ type switchRequest struct {
 	On bool `json:"on"`
 }
 
-// tell does both halves of "something happened": the live feed for whoever is
-// watching right now, and a notice row for whoever is not.
+// tell does both halves of "something happened" for the people it concerns: the live
+// feed for whoever is watching right now, and a notice row for whoever is not. A nil
+// audience means everyone on the server, which only shared things should use.
 //
 // A notice failing is never allowed to fail the request that caused it. The event
 // already happened; losing the reminder about it is the smaller problem.
-func (s *Server) tell(r *http.Request, kind string, body map[string]any) {
-	s.feed.Announce(kind, body)
+func (s *Server) tell(r *http.Request, kind string, body map[string]any, to []string) {
+	s.Broadcast(r.Context(), userOf(r).ID, to, kind, body)
+}
+
+// Broadcast is tell without a request, for the background worker's class reminders.
+// The actor is left out of the notices; an empty actor leaves out nobody.
+func (s *Server) Broadcast(ctx context.Context, actor string, to []string, kind string, body map[string]any) {
+	s.feed.AnnounceTo(to, kind, body)
 
 	note, worth := notify.Compose(kind, body)
 	if !worth {
 		return
 	}
 
-	ctx := r.Context()
-	me := userOf(r)
-
-	people, err := s.users.Users(ctx)
-	if err != nil {
-		s.log.Error("working out who to tell", "kind", kind, "error", err)
-		return
+	people := to
+	if people == nil {
+		everyone, err := s.users.Users(ctx)
+		if err != nil {
+			s.log.Error("working out who to tell", "kind", kind, "error", err)
+			return
+		}
+		for _, p := range everyone {
+			people = append(people, p.ID)
+		}
 	}
 
 	// One question per event rather than one per person: who has switched this off.
@@ -62,20 +73,20 @@ func (s *Server) tell(r *http.Request, kind string, body map[string]any) {
 		quiet = nil
 	}
 
-	for _, p := range people {
-		if p.ID == me.ID || quiet[p.ID] {
+	for _, id := range people {
+		if id == actor || quiet[id] {
 			continue
 		}
 
 		_, err := s.notices.Note(ctx, store.Notice{
 			ID:     newID(),
-			UserID: p.ID,
+			UserID: id,
 			Kind:   kind,
 			Tag:    note.Tag,
 			Body:   note.Line,
 		}, notify.Within)
 		if err != nil {
-			s.log.Error("leaving a notice", "user_id", p.ID, "kind", kind, "error", err)
+			s.log.Error("leaving a notice", "user_id", id, "kind", kind, "error", err)
 		}
 	}
 }

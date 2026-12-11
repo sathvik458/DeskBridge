@@ -54,7 +54,7 @@ func TestCreateAndReadUser(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 
-	created := seedUser(t, s, "u1", "ricky", "supporter")
+	created := seedUser(t, s, "u1", "ricky", "tutor")
 
 	if !created.CreatedAt.Equal(testClock) {
 		t.Errorf("CreatedAt = %s, want %s", created.CreatedAt, testClock)
@@ -65,8 +65,8 @@ func TestCreateAndReadUser(t *testing.T) {
 		t.Fatalf("User() returned an unexpected error: %v", err)
 	}
 
-	if found.Username != "ricky" || found.Role != "supporter" {
-		t.Errorf("read back %+v, want username ricky and role supporter", found)
+	if found.Username != "ricky" || found.Role != "tutor" {
+		t.Errorf("read back %+v, want username ricky and role tutor", found)
 	}
 
 	if !found.CreatedAt.Equal(testClock) {
@@ -86,7 +86,7 @@ func TestUserNotFound(t *testing.T) {
 
 func TestUserByUsername(t *testing.T) {
 	s := newTestStore(t)
-	seedUser(t, s, "u1", "ricky", "supporter")
+	seedUser(t, s, "u1", "ricky", "tutor")
 
 	found, err := s.UserByUsername(context.Background(), "ricky")
 	if err != nil {
@@ -100,7 +100,7 @@ func TestUserByUsername(t *testing.T) {
 
 func TestDuplicateUsernameIsRejected(t *testing.T) {
 	s := newTestStore(t)
-	seedUser(t, s, "u1", "ricky", "supporter")
+	seedUser(t, s, "u1", "ricky", "tutor")
 
 	_, err := s.CreateUser(context.Background(), User{
 		ID: "u2", Username: "ricky", DisplayName: "Impostor", Role: "student",
@@ -113,7 +113,7 @@ func TestDuplicateUsernameIsRejected(t *testing.T) {
 
 func TestUsersAreOrderedByUsername(t *testing.T) {
 	s := newTestStore(t)
-	seedUser(t, s, "u1", "ricky", "supporter")
+	seedUser(t, s, "u1", "ricky", "tutor")
 	seedUser(t, s, "u2", "arjun", "student")
 
 	users, err := s.Users(context.Background())

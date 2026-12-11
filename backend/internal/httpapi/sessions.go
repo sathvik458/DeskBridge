@@ -59,10 +59,8 @@ func newSessionResponse(session store.Session, now time.Time) sessionResponse {
 }
 
 func (s *Server) handleStartSession(w http.ResponseWriter, r *http.Request) {
-	who, err := s.studying(r)
-	if err != nil {
-		s.log.Error("finding whose study data this is", "error", err)
-		s.writeError(w, http.StatusInternalServerError, "could not work out whose desk this is")
+	who, ok := s.whoseDesk(w, r)
+	if !ok {
 		return
 	}
 
@@ -94,16 +92,14 @@ func (s *Server) handleStartSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.tell(r, live.SessionStarted, map[string]any{"session_id": session.ID, "subject": session.Subject})
+	s.tell(r, live.SessionStarted, map[string]any{"session_id": session.ID, "subject": session.Subject}, s.deskPeople(r, session.UserID))
 
 	s.writeJSON(w, http.StatusCreated, newSessionResponse(session, s.now()))
 }
 
 func (s *Server) handleCurrentSession(w http.ResponseWriter, r *http.Request) {
-	who, err := s.studying(r)
-	if err != nil {
-		s.log.Error("finding whose study data this is", "error", err)
-		s.writeError(w, http.StatusInternalServerError, "could not work out whose desk this is")
+	who, ok := s.whoseDesk(w, r)
+	if !ok {
 		return
 	}
 
@@ -122,10 +118,8 @@ func (s *Server) handleCurrentSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
-	who, err := s.studying(r)
-	if err != nil {
-		s.log.Error("finding whose study data this is", "error", err)
-		s.writeError(w, http.StatusInternalServerError, "could not work out whose desk this is")
+	who, ok := s.whoseDesk(w, r)
+	if !ok {
 		return
 	}
 
@@ -162,6 +156,17 @@ func (s *Server) handleEndSession(w http.ResponseWriter, r *http.Request) {
 func (s *Server) applyTransition(w http.ResponseWriter, r *http.Request, move sessionMove) {
 	id := r.PathValue("id")
 
+	owned, err := s.sessions.Session(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !s.mayTouch(r, owned.UserID)) {
+		s.writeError(w, http.StatusNotFound, "session not found")
+		return
+	}
+	if err != nil {
+		s.log.Error("looking up session", "session_id", id, "error", err)
+		s.writeError(w, http.StatusInternalServerError, "could not change the session")
+		return
+	}
+
 	session, err := move(r.Context(), id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -172,7 +177,7 @@ func (s *Server) applyTransition(w http.ResponseWriter, r *http.Request, move se
 		s.log.Error("changing session state", "session_id", id, "error", err)
 		s.writeError(w, http.StatusInternalServerError, "could not change the session")
 	default:
-		s.tell(r, kindFor(session.Status), map[string]any{"session_id": session.ID})
+		s.tell(r, kindFor(session.Status), map[string]any{"session_id": session.ID}, s.deskPeople(r, session.UserID))
 		s.writeJSON(w, http.StatusOK, newSessionResponse(session, s.now()))
 	}
 }

@@ -63,7 +63,9 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 
 	out := make([]fileResponse, 0, len(files))
 	for _, file := range files {
-		out = append(out, newFileResponse(file))
+		if s.mayOpenFile(r, file) {
+			out = append(out, newFileResponse(file))
+		}
 	}
 
 	s.writeJSON(w, http.StatusOK, out)
@@ -166,7 +168,7 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 
 	s.tell(r, live.FileAdded, map[string]any{
 		"file_id": saved.ID, "name": saved.OriginalName, "category": saved.Category,
-	})
+	}, s.fileAudience(r, saved))
 
 	s.writeJSON(w, http.StatusCreated, newFileResponse(saved))
 }
@@ -204,18 +206,11 @@ func (s *Server) absorb(part *multipart.Part, shelf, uploader string) (store.Fil
 }
 
 func (s *Server) handleDownloadFile(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-
-	file, err := s.files.File(r.Context(), id)
-	if errors.Is(err, store.ErrNotFound) {
-		s.writeError(w, http.StatusNotFound, "file not found")
+	file, ok := s.reachFile(w, r)
+	if !ok {
 		return
 	}
-	if err != nil {
-		s.log.Error("looking up a file", "file_id", id, "error", err)
-		s.writeError(w, http.StatusInternalServerError, "could not read the file")
-		return
-	}
+	id := file.ID
 
 	handle, err := s.vault.Read(file.StoredPath)
 	if err != nil {
@@ -241,8 +236,12 @@ func (s *Server) handleDownloadFile(w http.ResponseWriter, r *http.Request) {
 // stretch gives one slow transfer more time than the server-wide timeouts allow.
 // A test recorder has no connection to stretch, which is not a failure.
 func (s *Server) stretch(w http.ResponseWriter) error {
+	return s.stretchFor(w, transferWindow)
+}
+
+func (s *Server) stretchFor(w http.ResponseWriter, window time.Duration) error {
 	rc := http.NewResponseController(w)
-	until := s.now().Add(transferWindow)
+	until := time.Now().Add(window)
 
 	for _, set := range []func(time.Time) error{rc.SetReadDeadline, rc.SetWriteDeadline} {
 		if err := set(until); err != nil && !errors.Is(err, errors.ErrUnsupported) {
@@ -261,18 +260,11 @@ type verifyResponse struct {
 }
 
 func (s *Server) handleVerifyFile(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-
-	file, err := s.files.File(r.Context(), id)
-	if errors.Is(err, store.ErrNotFound) {
-		s.writeError(w, http.StatusNotFound, "file not found")
+	file, ok := s.reachFile(w, r)
+	if !ok {
 		return
 	}
-	if err != nil {
-		s.log.Error("looking up a file", "file_id", id, "error", err)
-		s.writeError(w, http.StatusInternalServerError, "could not read the file")
-		return
-	}
+	id := file.ID
 
 	found, err := s.vault.Checksum(file.StoredPath)
 	if err != nil {
@@ -294,7 +286,15 @@ func (s *Server) handleVerifyFile(w http.ResponseWriter, r *http.Request) {
 // The row goes first. An orphaned blob is a wasted megabyte that a sweep can find
 // later; a row pointing at nothing is a 500 every time someone clicks download.
 func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	found, ok := s.reachFile(w, r)
+	if !ok {
+		return
+	}
+	id := found.ID
+	if found.UploaderID != userOf(r).ID && userOf(r).Role != store.RoleTutor {
+		s.writeError(w, http.StatusForbidden, "only the person who shared it, or the tutor, can remove it")
+		return
+	}
 
 	file, err := s.files.ForgetFile(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -311,7 +311,7 @@ func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("removing a stored file", "file_id", id, "path", file.StoredPath, "error", err)
 	}
 
-	s.tell(r, live.FileRemoved, map[string]any{"file_id": file.ID, "name": file.OriginalName})
+	s.tell(r, live.FileRemoved, map[string]any{"file_id": file.ID, "name": file.OriginalName}, s.fileAudience(r, file))
 
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -376,4 +376,41 @@ func attachmentHeader(name string) string {
 	}, name)
 
 	return fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, ascii, url.PathEscape(name))
+}
+
+// With a batch of students, a file one student shares is between them and the
+// tutor. What the tutor shares is for everyone.
+func (s *Server) mayOpenFile(r *http.Request, f store.File) bool {
+	me := userOf(r)
+	if me.Role == store.RoleTutor || f.UploaderID == me.ID {
+		return true
+	}
+	e, err := s.roster.Enrolment(r.Context(), me.ID)
+	return err == nil && f.UploaderID == e.TutorID
+}
+
+func (s *Server) reachFile(w http.ResponseWriter, r *http.Request) (store.File, bool) {
+	id := r.PathValue("id")
+
+	file, err := s.files.File(r.Context(), id)
+	if err == nil && !s.mayOpenFile(r, file) {
+		err = store.ErrNotFound
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		s.writeError(w, http.StatusNotFound, "file not found")
+		return store.File{}, false
+	}
+	if err != nil {
+		s.log.Error("looking up a file", "file_id", id, "error", err)
+		s.writeError(w, http.StatusInternalServerError, "could not read the file")
+		return store.File{}, false
+	}
+	return file, true
+}
+
+func (s *Server) fileAudience(r *http.Request, f store.File) []string {
+	if userOf(r).Role == store.RoleTutor && f.UploaderID == userOf(r).ID {
+		return nil
+	}
+	return s.deskPeople(r, f.UploaderID)
 }

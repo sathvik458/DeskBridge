@@ -129,9 +129,9 @@ func (s *Store) ForgetFile(ctx context.Context, id string) (File, error) {
 }
 
 // StoredPaths is the other half of the orphan sweep: everything the database
-// believes exists on disk.
+// believes exists on disk. Class materials live in the same vault, so they count.
 func (s *Store) StoredPaths(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT stored_path FROM files")
+	rows, err := s.db.QueryContext(ctx, "SELECT stored_path FROM files UNION ALL SELECT stored_path FROM materials")
 	if err != nil {
 		return nil, fmt.Errorf("listing stored paths: %w", err)
 	}

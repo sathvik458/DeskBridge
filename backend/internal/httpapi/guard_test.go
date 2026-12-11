@@ -217,9 +217,9 @@ func TestThrottlingOneAccountLeavesAnotherAlone(t *testing.T) {
 		fire(t, s, r)
 	}
 
-	// The supporter, from a different address, is unaffected.
+	// The tutor, from a different address, is unaffected.
 	r := httptest.NewRequest(http.MethodPost, "/api/auth/signin",
-		strings.NewReader(`{"username":"supporter","password":"a good long password"}`))
+		strings.NewReader(`{"username":"tutor","password":"a good long password"}`))
 	r.RemoteAddr = "10.0.0.44:5555"
 
 	if rec := fire(t, s, r); rec.Code != http.StatusOK {

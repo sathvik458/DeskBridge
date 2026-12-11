@@ -119,6 +119,13 @@ func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Students are added by their tutor and set up with a code, so an unclaimed
+	// student account cannot be taken by whoever reaches the server first.
+	if u.Role != store.RoleTutor {
+		s.writeError(w, http.StatusForbidden, "students set up their account with the code from their tutor")
+		return
+	}
+
 	hash, err := pass.Hash(c.Password)
 	if err != nil {
 		s.log.Error("hashing a password", "error", err)
@@ -367,21 +374,51 @@ func burnTime(plain string) {
 	_, _ = pass.Matches(decoy, plain)
 }
 
-// studying answers "whose study data is this request about". A student sees their
-// own; a supporter sees the student they are watching. Today there is one student,
-// so this is where a real pairing table will slot in later.
+// studying answers "whose study data is this request about". A student only ever
+// sees their own. A tutor names a student with ?student=, and without one gets the
+// first on their roster, which keeps the single-student screens working.
 func (s *Server) studying(r *http.Request) (string, error) {
 	me := userOf(r)
-	if me.Role == "student" {
+	if me.Role == store.RoleStudent {
 		return me.ID, nil
 	}
 
-	kid, err := s.users.OneStudent(r.Context())
+	if asked := r.URL.Query().Get("student"); asked != "" {
+		e, err := s.roster.Enrolment(r.Context(), asked)
+		if err != nil {
+			return "", err
+		}
+		if e.TutorID != me.ID {
+			return "", store.ErrNotFound
+		}
+		return e.Student.ID, nil
+	}
+
+	list, err := s.roster.Roster(r.Context(), me.ID, false)
 	if err != nil {
 		return "", err
 	}
+	if len(list) == 0 {
+		return "", store.ErrNotFound
+	}
 
-	return kid.ID, nil
+	return list[0].Student.ID, nil
+}
+
+// whoseDesk is studying with the error answered for the caller. No student is a 404
+// a tutor can act on ("add a student first"), not a server error.
+func (s *Server) whoseDesk(w http.ResponseWriter, r *http.Request) (string, bool) {
+	who, err := s.studying(r)
+	if errors.Is(err, store.ErrNotFound) {
+		s.writeError(w, http.StatusNotFound, "no such student yet")
+		return "", false
+	}
+	if err != nil {
+		s.log.Error("finding whose study data this is", "error", err)
+		s.writeError(w, http.StatusInternalServerError, "could not work out whose desk this is")
+		return "", false
+	}
+	return who, true
 }
 
 type changeRequest struct {

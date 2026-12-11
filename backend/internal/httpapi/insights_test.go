@@ -61,9 +61,24 @@ func newInsightServer(t *testing.T, data *fakeInsightStore, at time.Time) *Serve
 	t.Helper()
 
 	log := discardTestLogger()
-	s := NewServer(log, "test", at, newFakeDeviceStore(), &fakeSessionStore{}, newFakeGoalStore(),
-		&fakeMessageStore{}, newFakeFileStore(), newFakeBoardStore(), newFakeUserStore(),
-		newFakeLoginStore(), data, newFakeFocusStore(), newFakeNoticeStore(), newTestVault(t), live.NewFeed(log), "http://localhost:5173", false)
+	s := NewServer(log, Settings{Version: "test", StartedAt: at, AllowedOrigin: "http://localhost:5173", SecureCookies: false},
+		Stores{
+			Devices:   newFakeDeviceStore(),
+			Sessions:  &fakeSessionStore{},
+			Goals:     newFakeGoalStore(),
+			Messages:  &fakeMessageStore{},
+			Files:     newFakeFileStore(),
+			Board:     newFakeBoardStore(),
+			Users:     newFakeUserStore(),
+			Logins:    newFakeLoginStore(),
+			Insights:  data,
+			Focus:     newFakeFocusStore(),
+			Notices:   newFakeNoticeStore(),
+			Roster:    newFakeRosterStore(),
+			Classes:   newFakeClassStore(),
+			Materials: newFakeMaterialStore(),
+			Payments:  newFakePaymentStore(),
+		}, newTestVault(t), live.NewFeed(log))
 	s.now = func() time.Time { return at }
 
 	return s

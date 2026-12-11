@@ -84,8 +84,8 @@ sign-in, with rate limiting and CSRF protection on top.
 
 ## Running the server
 
-Requires Go 1.24 or newer — passwords are hashed with `crypto/pbkdf2`, which joined
-the standard library in 1.24.
+Requires Go 1.25 or newer. The SQLite driver's dependencies need 1.25, and passwords
+are hashed with `crypto/pbkdf2`, which joined the standard library in 1.24.
 
 ```
 cd backend

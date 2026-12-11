@@ -263,3 +263,15 @@ func TestLastFinishedFocusWithNothingFinished(t *testing.T) {
 		t.Errorf("error = %v, want ErrNotFound", err)
 	}
 }
+
+func TestAFocusRunForASessionThatIsNotThere(t *testing.T) {
+	s := newTestStore(t)
+	ghost := "no-such-session"
+
+	_, err := s.StartFocus(context.Background(), FocusRun{
+		ID: "f1", UserID: testUserID, SessionID: &ghost, Kind: FocusWork, Planned: 1500,
+	})
+	if !errors.Is(err, ErrNoSuchSession) {
+		t.Errorf("error = %v, want ErrNoSuchSession", err)
+	}
+}

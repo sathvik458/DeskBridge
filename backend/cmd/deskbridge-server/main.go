@@ -13,6 +13,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	// Class times are kept in the tutor's own zone, and a slim container image may
+	// not ship a zone database, so the server carries its own.
+	_ "time/tzdata"
 
 	"github.com/sathvik458/deskbridge/backend/internal/config"
 	"github.com/sathvik458/deskbridge/backend/internal/database"
@@ -69,13 +72,35 @@ func run() error {
 
 	feed := live.NewFeed(log)
 
-	api := httpapi.NewServer(log, version, startedAt, dataStore, dataStore, dataStore, dataStore,
-		dataStore, dataStore, dataStore, dataStore, dataStore, dataStore, dataStore, shared, feed,
-		cfg.AllowedOrigin, cfg.SecureCookies)
+	settings := httpapi.Settings{
+		Version:       version,
+		StartedAt:     startedAt,
+		AllowedOrigin: cfg.AllowedOrigin,
+		SecureCookies: cfg.SecureCookies,
+	}
+
+	api := httpapi.NewServer(log, settings,
+		httpapi.Stores{
+			Devices:   dataStore,
+			Sessions:  dataStore,
+			Goals:     dataStore,
+			Messages:  dataStore,
+			Files:     dataStore,
+			Board:     dataStore,
+			Users:     dataStore,
+			Logins:    dataStore,
+			Insights:  dataStore,
+			Focus:     dataStore,
+			Notices:   dataStore,
+			Roster:    dataStore,
+			Classes:   dataStore,
+			Materials: dataStore,
+			Payments:  dataStore,
+		}, shared, feed)
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           withFrontend(api.Routes(), cfg.WebPath, log),
+		Handler:           secureHeaders(withFrontend(api.Routes(), cfg.WebPath, log)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -89,12 +114,19 @@ func run() error {
 	presence := worker.NewPresence(dataStore, dataStore, log, cfg.SweepInterval, cfg.DeviceTimeout)
 	presence.AlsoSweep(dataStore, shared, api, dataStore)
 
+	bell := worker.NewBell(dataStore, api, log, 20*time.Second)
+
 	var background sync.WaitGroup
-	background.Add(1)
+	background.Add(2)
 
 	go func() {
 		defer background.Done()
 		presence.Run(ctx)
+	}()
+
+	go func() {
+		defer background.Done()
+		bell.Run(ctx)
 	}()
 
 	serverErr := make(chan error, 1)
@@ -162,6 +194,24 @@ func withFrontend(api http.Handler, dir string, log *slog.Logger) http.Handler {
 	log.Info("serving the frontend", "path", dir)
 
 	return root
+}
+
+// The page only ever talks to its own origin, Google Fonts aside. frame-ancestors
+// stops another site framing it and tricking a tutor into clicks.
+const pagePolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+	"font-src https://fonts.gstatic.com; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; " +
+	"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+func secureHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", pagePolicy)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Permissions-Policy", "camera=(self), microphone=(self), display-capture=(self), geolocation=()")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func newLogger(level string) *slog.Logger {

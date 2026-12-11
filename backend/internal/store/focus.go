@@ -79,6 +79,9 @@ func (s *Store) StartFocus(ctx context.Context, run FocusRun) (FocusRun, error) 
 	_, err = tx.ExecContext(ctx,
 		"INSERT INTO focus_runs ("+focusCols+") VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)",
 		run.ID, run.UserID, run.SessionID, run.Kind, run.Planned, formatTime(run.StartedAt))
+	if isForeignKey(err) {
+		return FocusRun{}, ErrNoSuchSession
+	}
 	if err != nil {
 		return FocusRun{}, fmt.Errorf("starting a focus run: %w", err)
 	}
