@@ -4,6 +4,7 @@ import type { NoticeList, NoticeSettings } from '../api/types'
 import type { Poll } from '../hooks/usePoll'
 import { usePoll } from '../hooks/usePoll'
 import type { AlertState } from '../hooks/useDesktopNotices'
+import { Switch } from '../components/ui'
 import { AsyncPanel } from '../components/AsyncPanel'
 import { Card, CardHeading, Rule } from '../components/Card'
 import { Button } from '../components/Button'
@@ -17,6 +18,11 @@ const names: Record<string, string> = {
   'session.started': 'Study starting',
   'session.ended': 'Study finishing',
   'focus.changed': 'Focus stretches',
+  'timing.asked': 'Requests for a class time',
+  'class.changed': 'Timetable changes',
+  'class.soon': 'Class in 5 minutes',
+  'class.starting': 'Class starting',
+  'material.added': 'New notes and recordings',
 }
 
 const shortNames: Record<string, string> = {
@@ -26,6 +32,11 @@ const shortNames: Record<string, string> = {
   'session.started': 'Session',
   'session.ended': 'Session',
   'focus.changed': 'Focus',
+  'timing.asked': 'Time',
+  'class.changed': 'Timetable',
+  'class.soon': 'Class',
+  'class.starting': 'Class',
+  'material.added': 'Library',
 }
 
 interface NoticesPageProps {
@@ -106,20 +117,15 @@ export function NoticesPage({ feed, alerts, now }: NoticesPageProps) {
           {(current) => (
             <div className="stack" style={{ gap: '.4rem' }}>
               {current.switches.map((sw) => (
-                <label className="list-row" key={sw.kind}>
+                <div className="list-row" key={sw.kind}>
                   <span>{names[sw.kind] ?? sw.kind}</span>
-                  <input
-                    type="checkbox"
-                    checked={sw.on}
+                  <Switch
+                    on={sw.on}
                     disabled={busy}
-                    onChange={(event) =>
-                      run(
-                        () => api.setNoticeSwitch(sw.kind, event.target.checked),
-                        settings.refresh,
-                      )
-                    }
+                    label={names[sw.kind] ?? sw.kind}
+                    onFlip={() => run(() => api.setNoticeSwitch(sw.kind, !sw.on), settings.refresh)}
                   />
-                </label>
+                </div>
               ))}
             </div>
           )}

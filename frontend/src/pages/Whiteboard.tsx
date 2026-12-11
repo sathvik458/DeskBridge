@@ -8,12 +8,14 @@ import { Card, CardHeading, Rule } from '../components/Card'
 import { Button } from '../components/Button'
 import { Tag } from '../components/Tag'
 import { paint, strokesFrom, strokeUnder } from '../board'
+import { useSignedIn } from '../me'
 
 const nibs = [2, 4, 8]
 const sampleGap = 0.004
 const eraserReach = 0.02
 
 export function WhiteboardPage() {
+  const me = useSignedIn()
   const board = useBoard()
   const feed = useLiveFeed({ 'board.marked': board.pull })
 
@@ -131,9 +133,12 @@ export function WhiteboardPage() {
           <Button small onClick={() => setRubbing((on) => !on)}>
             {rubbing ? 'Stop rubbing out' : 'Rub out'}
           </Button>
-          <Button small onClick={() => send(api.clearBoard)}>
-            Clear
-          </Button>
+          {/* The board is shared by the whole class, so only the tutor wipes it. */}
+          {me.role === 'tutor' && (
+            <Button small onClick={() => send(api.clearBoard)}>
+              Clear
+            </Button>
+          )}
         </div>
       </div>
 

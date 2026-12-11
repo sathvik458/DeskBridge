@@ -1,13 +1,20 @@
 import { Card, CardHeading, Rule } from '../components/Card'
+import { api } from '../api/client'
+import type { ServerStatus } from '../api/types'
+import { usePoll } from '../hooks/usePoll'
+import { ServerCard } from './Dashboard'
 
 const audiences = [
-  ['Parents working away from home', 'Stay part of your child’s study routine across a time zone.'],
-  ['Relatives helping out', 'An aunt, uncle or older sibling who is good at maths and lives elsewhere.'],
-  ['Tuition teachers with remote students', 'Run structured sessions, set homework, track hours, keep a record per student.'],
+  ['Tutors with a batch', 'Set tuition hours once; every student gets the timetable, the reminders and the join button.'],
+  ['One-to-one teachers', 'Students ask for a slot, you book it with one tap, and it runs like any other class.'],
+  ['Families helping from afar', 'A parent or relative keeps up with study time, goals and questions from another city.'],
 ]
 
 const features = [
-  ['Desk view', 'an old phone becomes the camera'],
+  ['Classes and reminders', 'a message 5 minutes before and at the start'],
+  ['Attendance', 'counted when students press Join'],
+  ['Recordings and notes', 'streamed in the app, never handed out as files'],
+  ['Fees', 'a hand-kept ledger with monthly totals'],
   ['Study sessions', 'start, pause, resume — timed by the server'],
   ['Daily goals', 'subject, topic, target minutes, progress'],
   ['Messages and help requests', 'the student asks, you get told'],
@@ -18,18 +25,20 @@ const features = [
 ]
 
 export function InfoPage() {
+  const status = usePoll<ServerStatus>(api.status, 30_000)
+
   return (
     <div className="stack">
+      <ServerCard status={status} />
       <div>
         <h1>
-          Be there for a student,
+          Run your tuition
           <br />
-          from anywhere.
+          from one desk.
         </h1>
         <p style={{ fontSize: '1.1rem', maxWidth: '52ch', marginTop: '.6rem' }}>
-          Deskbridge is a private study space you run on your own hardware. See the desk, keep time,
-          set goals, answer questions, and work through a problem together — without either of you
-          leaving home.
+          Deskbridge keeps your timetable, reminders, attendance, class recordings, notes and fee
+          records together, and gives each student a quiet place to ask questions and keep up.
         </p>
       </div>
 

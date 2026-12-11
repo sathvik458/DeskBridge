@@ -20,6 +20,19 @@ import type {
   NoticeList,
   NoticeSettings,
   NoticeSwitch,
+  Thread,
+  Student,
+  SetupCode,
+  NewStudent,
+  StudentEdit,
+  ClassPlan,
+  ClassForm,
+  Sitting,
+  Meeting,
+  Material,
+  Payment,
+  FeeSheet,
+  Received,
 } from './types'
 
 const base = import.meta.env.VITE_API_BASE ?? ''
@@ -124,16 +137,69 @@ export const api = {
   reopenGoal: (id: string) => request<Goal>(`/api/goals/${id}/reopen`, { method: 'POST' }),
   deleteGoal: (id: string) => request<void>(`/api/goals/${id}`, { method: 'DELETE' }),
 
-  messages: () => request<Message[]>('/api/messages'),
+  // A student always reads their own thread; the tutor names the student.
+  messages: (student?: string) => request<Message[]>('/api/messages' + forStudent(student)),
   unreadMessages: () => request<Message[]>('/api/messages/unread'),
+  threads: () => request<Thread[]>('/api/threads'),
   // Who sent it comes from the sign-in on the server, never from the body.
-  sendMessage: (body: string, kind: MessageKind = 'message') =>
+  sendMessage: (body: string, kind: MessageKind = 'message', extra: { student_id?: string; proposed_at?: string } = {}) =>
     request<Message>('/api/messages', {
       method: 'POST',
-      body: JSON.stringify({ body, kind }),
+      body: JSON.stringify({ body, kind, ...extra }),
+    }),
+  announce: (body: string, students: string[] = []) =>
+    request<{ sent: number }>('/api/announcements', { method: 'POST', body: JSON.stringify({ body, students }) }),
+  acceptTime: (id: string, minutes: number, joinLink: string | null) =>
+    request<ClassPlan>(`/api/messages/${id}/accept`, {
+      method: 'POST',
+      body: JSON.stringify({ minutes, zone: localZone(), join_link: joinLink }),
     }),
   markMessageRead: (id: string) => request<Message>(`/api/messages/${id}/read`, { method: 'POST' }),
-  markAllMessagesRead: () => request<{ marked: number }>('/api/messages/read', { method: 'POST' }),
+  markAllMessagesRead: (student?: string) =>
+    request<{ marked: number }>('/api/messages/read' + forStudent(student), { method: 'POST' }),
+
+  join: (username: string, code: string, password: string, label: string) =>
+    request<Me>('/api/auth/join', { method: 'POST', body: JSON.stringify({ username, code, password, label }) }),
+  students: (archived = false) => request<Student[]>(archived ? '/api/students?archived=1' : '/api/students'),
+  addStudent: (s: NewStudent) => request<SetupCode>('/api/students', { method: 'POST', body: JSON.stringify(s) }),
+  editStudent: (id: string, edit: StudentEdit) =>
+    request<Student>(`/api/students/${id}`, { method: 'PATCH', body: JSON.stringify(edit) }),
+  newCode: (id: string) => request<SetupCode>(`/api/students/${id}/code`, { method: 'POST' }),
+
+  classes: () => request<ClassPlan[]>('/api/classes'),
+  addClass: (form: ClassForm) => request<ClassPlan>('/api/classes', { method: 'POST', body: JSON.stringify(form) }),
+  editClass: (id: string, form: ClassForm) =>
+    request<ClassPlan>(`/api/classes/${id}`, { method: 'PUT', body: JSON.stringify(form) }),
+  endClass: (id: string) => request<void>(`/api/classes/${id}`, { method: 'DELETE' }),
+  meetings: (from: Date, to: Date) =>
+    request<Sitting[]>(`/api/meetings?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`),
+  meeting: (id: string) => request<Meeting>(`/api/meetings/${id}`),
+  joinMeeting: (id: string) => request<{ join_link: string | null }>(`/api/meetings/${id}/join`, { method: 'POST' }),
+  mark: (id: string, student: string, present: boolean) =>
+    request<void>(`/api/meetings/${id}/attendance`, {
+      method: 'POST',
+      body: JSON.stringify({ student_id: student, present }),
+    }),
+  cancelMeeting: (id: string, cancelled: boolean) =>
+    request<void>(`/api/meetings/${id}/cancel`, { method: 'POST', body: JSON.stringify({ cancelled }) }),
+
+  library: () => request<Material[]>('/api/library'),
+  materials: (meeting: string) => request<Material[]>(`/api/meetings/${meeting}/materials`),
+  startRecording: (meeting: string, contentType: string, title = '') =>
+    request<Material>(`/api/meetings/${meeting}/recordings`, {
+      method: 'POST',
+      body: JSON.stringify({ content_type: contentType, title }),
+    }),
+  finishRecording: (id: string) => request<Material | null>(`/api/materials/${id}/finish`, { method: 'POST' }),
+  deleteMaterial: (id: string) => request<void>(`/api/materials/${id}`, { method: 'DELETE' }),
+  viewURL: (id: string) => `${base}/api/materials/${id}/view`,
+
+  feeSheet: (month: string) => request<FeeSheet>(`/api/payments?month=${month}`),
+  addPayment: (p: Partial<Payment> & { student_id: string; amount_minor: number }) =>
+    request<Payment>('/api/payments', { method: 'POST', body: JSON.stringify(p) }),
+  deletePayment: (id: string) => request<void>(`/api/payments/${id}`, { method: 'DELETE' }),
+  received: (months = 12) => request<Received[]>(`/api/payments/received?months=${months}`),
+  myPayments: () => request<Payment[]>('/api/payments/mine'),
 
   files: (category?: Shelf) =>
     request<SharedFile[]>(category ? `/api/files?category=${category}` : '/api/files'),
@@ -172,6 +238,10 @@ export const api = {
 
   insights: (days: number) =>
     request<Insights>(`/api/insights?days=${days}&zone=${encodeURIComponent(localZone())}`),
+}
+
+function forStudent(student?: string): string {
+  return student ? `?student=${encodeURIComponent(student)}` : ''
 }
 
 // The browser knows its own zone; the server needs it to decide which local day a
@@ -222,6 +292,67 @@ export function uploadFile(
     wire.onabort = () => reject(new RequestFailed(0, 'upload cancelled'))
 
     wire.open('POST', base + '/api/files')
+    wire.withCredentials = true
+    wire.setRequestHeader(guardHeader, guard())
+    wire.send(form)
+  })
+
+  return { done, abort: () => wire.abort() }
+}
+
+// One MediaRecorder chunk, raw. Both 200 and 409 carry the server's piece count,
+// so the recorder always knows where to resume.
+export async function sendPiece(id: string, n: number, piece: Blob): Promise<{ ok: boolean; pieces: number }> {
+  const response = await fetch(`${base}/api/materials/${id}/pieces/${n}`, {
+    method: 'PUT',
+    credentials: 'include',
+    headers: { [guardHeader]: guard(), 'Content-Type': 'application/octet-stream' },
+    body: piece,
+  })
+
+  const body = await response.json().catch(() => ({}))
+  if (response.ok || response.status === 409) {
+    return { ok: response.ok, pieces: Number(body?.pieces ?? n) }
+  }
+  throw new RequestFailed(response.status, body?.error ?? `piece failed with ${response.status}`)
+}
+
+export function uploadMaterial(
+  meeting: string,
+  file: File,
+  title: string,
+  onProgress: (fraction: number) => void,
+): { done: Promise<Material>; abort: () => void } {
+  const form = new FormData()
+  form.append('title', title)
+  form.append('file', file)
+  return sendForm<Material>(`/api/meetings/${meeting}/materials`, form, onProgress)
+}
+
+function sendForm<T>(path: string, form: FormData, onProgress: (fraction: number) => void) {
+  const wire = new XMLHttpRequest()
+
+  const done = new Promise<T>((resolve, reject) => {
+    wire.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(event.loaded / event.total)
+    }
+    wire.onload = () => {
+      if (wire.status >= 200 && wire.status < 300) {
+        resolve(JSON.parse(wire.responseText) as T)
+        return
+      }
+      let message = `upload failed with ${wire.status}`
+      try {
+        message = JSON.parse(wire.responseText)?.error ?? message
+      } catch {
+        // not our error shape
+      }
+      reject(new RequestFailed(wire.status, message))
+    }
+    wire.onerror = () => reject(new RequestFailed(0, 'the server could not be reached'))
+    wire.onabort = () => reject(new RequestFailed(0, 'upload cancelled'))
+
+    wire.open('POST', base + path)
     wire.withCredentials = true
     wire.setRequestHeader(guardHeader, guard())
     wire.send(form)

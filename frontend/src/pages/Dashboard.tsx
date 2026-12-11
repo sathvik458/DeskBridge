@@ -72,16 +72,6 @@ export function DashboardPage({ now }: { now: number }) {
 
       <Card>
         <div className="row">
-          <CardHeading>Desk camera</CardHeading>
-          <Tag tone="quiet">Camera not connected</Tag>
-        </div>
-        <div className="hatch-panel viewport">
-          <div className="muted">no camera yet</div>
-        </div>
-      </Card>
-
-      <Card>
-        <div className="row">
           <CardHeading>Devices</CardHeading>
           <AsyncPanel poll={devices}>
             {(list) => (

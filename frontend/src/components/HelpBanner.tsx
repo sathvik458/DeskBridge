@@ -5,6 +5,7 @@ import type { Poll } from '../hooks/usePoll'
 import { Card, CardHeading } from './Card'
 import { Button } from './Button'
 import { Tag } from './Tag'
+import { Lamp, Problem, Signal } from './ui'
 import { timeLabel } from '../lib'
 import { useSignedIn } from '../me'
 
@@ -42,7 +43,7 @@ export function HelpBanner({ poll }: { poll: Poll<Message[]> }) {
 export function RecentMessages({ poll }: { poll: Poll<Message[]> }) {
   const me = useSignedIn()
   const messages = (poll.data ?? []).slice(0, 4)
-  const them = me.role === 'student' ? 'Supporter' : 'Student'
+  const them = me.role === 'student' ? 'Tutor' : 'Student'
 
   if (messages.length === 0) return null
 
@@ -90,35 +91,32 @@ export function AskForHelp({ onSent }: { onSent: () => void }) {
   }
 
   return (
-    <Card accent>
-      <form
-        className="stack"
-        style={{ gap: '.6rem' }}
-        onSubmit={(event) => {
-          event.preventDefault()
-          ask()
-        }}
-      >
-        <CardHeading>Stuck on something?</CardHeading>
-        <label>
-          <span className="visually-hidden">What are you stuck on</span>
-          <textarea
-            value={what}
-            onChange={(event) => {
-              setWhat(event.target.value)
-              setSent(false)
-            }}
-            placeholder="Question 4, the bit about refraction…"
-          />
-        </label>
-        <div className="row" style={{ justifyContent: 'flex-start', gap: '1rem' }}>
-          <Button type="submit" weight="hatch" disabled={busy || what.trim() === ''}>
-            Ask for help
-          </Button>
-          {sent && <Tag tone="ok">Sent</Tag>}
-        </div>
-        {problem && <div className="state state--error">{problem}</div>}
-      </form>
-    </Card>
+    <form
+      className="composer stack"
+      style={{ gap: '.7rem' }}
+      onSubmit={(event) => {
+        event.preventDefault()
+        ask()
+      }}
+    >
+      <label className="field">
+        Stuck on something?
+        <textarea
+          value={what}
+          onChange={(event) => {
+            setWhat(event.target.value)
+            setSent(false)
+          }}
+          placeholder="Question 4, the bit about refraction…"
+        />
+      </label>
+      <div className="row row--start">
+        <Signal type="submit" disabled={busy || what.trim() === ''}>
+          Ask for help
+        </Signal>
+        {sent && <Lamp on>Sent</Lamp>}
+      </div>
+      <Problem text={problem} />
+    </form>
   )
 }

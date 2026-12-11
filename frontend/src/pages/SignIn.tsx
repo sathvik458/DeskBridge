@@ -1,14 +1,21 @@
 import { useState } from 'react'
 import { api, RequestFailed } from '../api/client'
 import type { Me } from '../api/types'
-import { Card, CardHeading, Rule } from '../components/Card'
-import { Button } from '../components/Button'
-import { SketchFilters } from '../components/SketchFilters'
+import { Plate, Problem, Segmented, Signal } from '../components/ui'
+
+type Mode = 'in' | 'code' | 'setup'
+
+const hints: Record<Mode, string> = {
+  in: 'Welcome back.',
+  code: 'Your tutor sent you a username and a code. Use them once to choose your own password.',
+  setup: 'First run on a new server: the tutor account (username "tutor") picks its password here.',
+}
 
 export function SignInPage({ onIn }: { onIn: (me: Me) => void }) {
+  const [mode, setMode] = useState<Mode>(() => (window.location.hash.startsWith('#join') ? 'code' : 'in'))
   const [name, setName] = useState('')
+  const [code, setCode] = useState('')
   const [word, setWord] = useState('')
-  const [firstTime, setFirstTime] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
 
@@ -21,16 +28,20 @@ export function SignInPage({ onIn }: { onIn: (me: Me) => void }) {
 
     try {
       const label = `${navigator.platform || 'a device'} browser`
-      const me = firstTime
-        ? await api.claim(name, word, label)
-        : await api.signIn(name, word, label)
+      const who = name.trim().toLowerCase()
+      const me =
+        mode === 'code'
+          ? await api.join(who, code, word, label)
+          : mode === 'setup'
+            ? await api.claim(who, word, label)
+            : await api.signIn(who, word, label)
       onIn(me)
     } catch (err) {
       // A 409 means somebody already set this account up, which is worth saying
       // plainly rather than showing as a generic failure.
       if (err instanceof RequestFailed && err.status === 409) {
         setProblem('that account is already set up — sign in instead')
-        setFirstTime(false)
+        setMode('in')
       } else {
         setProblem(err instanceof Error ? err.message : 'that did not work')
       }
@@ -40,69 +51,82 @@ export function SignInPage({ onIn }: { onIn: (me: Me) => void }) {
     }
   }
 
+  const choosing = mode !== 'in'
+
   return (
-    <>
-      <SketchFilters />
-      <div className="gateway">
-        <div className="stack" style={{ maxWidth: '25rem', width: '100%' }}>
-          <div>
-            <h1 style={{ marginBottom: '-.3rem' }}>Deskbridge</h1>
-            <div className="mono">private study space</div>
-          </div>
-
-          <Card>
-            <CardHeading>{firstTime ? 'Set up this account' : 'Sign in'}</CardHeading>
-            <Rule />
-
-            <form className="stack" style={{ gap: '.9rem' }} onSubmit={go}>
-              <label className="field stack" style={{ gap: '.2rem' }}>
-                <span className="mono">who are you</span>
-                <input
-                  value={name}
-                  autoComplete="username"
-                  autoFocus
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="student or supporter"
-                />
-              </label>
-
-              <label className="field stack" style={{ gap: '.2rem' }}>
-                <span className="mono">
-                  {firstTime ? 'pick a password (10 characters or more)' : 'password'}
-                </span>
-                <input
-                  type="password"
-                  value={word}
-                  autoComplete={firstTime ? 'new-password' : 'current-password'}
-                  onChange={(e) => setWord(e.target.value)}
-                />
-              </label>
-
-              <div className="row">
-                <Button type="submit" weight="hatch" disabled={busy || name === '' || word === ''}>
-                  {busy ? 'one moment…' : firstTime ? 'Set it up' : 'Sign in'}
-                </Button>
-                <button
-                  type="button"
-                  className="linkish mono"
-                  onClick={() => {
-                    setFirstTime((on) => !on)
-                    setProblem(null)
-                  }}
-                >
-                  {firstTime ? 'I already have a password' : 'first time on this server'}
-                </button>
-              </div>
-
-              {problem && <div className="state state--error">{problem}</div>}
-            </form>
-          </Card>
-
-          <div className="mono muted">
-            Nothing ships with a password. The first person to reach a fresh server picks one.
+    <div className="gateway">
+      <div className="stack" style={{ maxWidth: '25rem', width: '100%' }}>
+        <div className="brand">
+          <h1>Deskbridge</h1>
+          <div className="label" style={{ marginTop: '.2rem' }}>
+            Classes, notes and fees in one place
           </div>
         </div>
+
+        <Plate>
+          <form className="stack" onSubmit={go}>
+            <Segmented<Mode>
+              label="How are you signing in"
+              value={mode}
+              options={[
+                { value: 'in', label: 'Sign in' },
+                { value: 'code', label: 'Join with a code' },
+              ]}
+              onPick={(m) => {
+                setMode(m)
+                setProblem(null)
+              }}
+            />
+            <div className="muted" style={{ fontSize: '.85rem' }}>
+              {hints[mode]}
+            </div>
+
+            <label className="field">
+              Username
+              <input value={name} autoComplete="username" autoCapitalize="none" autoFocus onChange={(e) => setName(e.target.value)} />
+            </label>
+
+            {mode === 'code' && (
+              <label className="field">
+                Setup code
+                <input
+                  value={code}
+                  autoComplete="one-time-code"
+                  autoCapitalize="characters"
+                  placeholder="XXXX-XXXX"
+                  onChange={(e) => setCode(e.target.value.toUpperCase())}
+                  style={{ fontFamily: 'var(--mono)', letterSpacing: '.1em' }}
+                />
+              </label>
+            )}
+
+            <label className="field">
+              {choosing ? 'Choose a password (10 characters or more)' : 'Password'}
+              <input
+                type="password"
+                value={word}
+                autoComplete={choosing ? 'new-password' : 'current-password'}
+                onChange={(e) => setWord(e.target.value)}
+              />
+            </label>
+
+            <Signal type="submit" disabled={busy || name === '' || word === '' || (mode === 'code' && code.length < 8)}>
+              {busy ? 'One moment…' : mode === 'in' ? 'Sign in' : 'Set my password'}
+            </Signal>
+
+            <Problem text={problem} />
+          </form>
+        </Plate>
+
+        <button
+          type="button"
+          className="quiet"
+          style={{ justifySelf: 'center', fontSize: '.8rem' }}
+          onClick={() => setMode(mode === 'setup' ? 'in' : 'setup')}
+        >
+          {mode === 'setup' ? 'Back to sign in' : 'Setting up a new server?'}
+        </button>
       </div>
-    </>
+    </div>
   )
 }

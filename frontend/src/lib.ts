@@ -86,3 +86,34 @@ export function shortDay(iso: string): string {
   const d = new Date(iso + 'T12:00:00')
   return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]
 }
+
+// "Today", "Tomorrow", or "Mon 7 Sep", for a class card.
+export function whenLabel(iso: string, now = Date.now()): string {
+  const d = new Date(iso)
+  const day = (t: Date) => new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime()
+  const diff = Math.round((day(d) - day(new Date(now))) / 86_400_000)
+  if (diff === 0) return 'Today'
+  if (diff === 1) return 'Tomorrow'
+  if (diff === -1) return 'Yesterday'
+  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+}
+
+// "in 3h 20m", "in 4m", "now".
+export function untilLabel(iso: string, now: number): string {
+  const mins = Math.round((Date.parse(iso) - now) / 60_000)
+  if (mins <= 0) return 'now'
+  if (mins < 60) return `in ${mins}m`
+  const h = Math.floor(mins / 60)
+  if (h < 24) return `in ${h}h ${mins % 60}m`
+  return `in ${Math.round(h / 24)}d`
+}
+
+export function startOfDay(at = new Date()): Date {
+  return new Date(at.getFullYear(), at.getMonth(), at.getDate())
+}
+
+export function addDays(at: Date, n: number): Date {
+  return new Date(at.getFullYear(), at.getMonth(), at.getDate() + n)
+}
+
+export const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']

@@ -50,17 +50,27 @@ export interface Goal {
   session_id: string | null
 }
 
-export type MessageKind = 'message' | 'help_request'
-export type Sender = 'supporter' | 'student'
+export type MessageKind = 'message' | 'help_request' | 'timing_request' | 'announcement'
+export type Sender = 'tutor' | 'student'
 
 export interface Message {
   id: string
+  student_id: string
   from: Sender
+  sender_id: string
   kind: MessageKind
   body: string
   session_id: string | null
+  proposed_at: string | null
   read: boolean
   created_at: string
+}
+
+export interface Thread {
+  student_id: string
+  name: string
+  unread: number
+  last: Message | null
 }
 
 export type Shelf = 'notes' | 'homework' | 'images' | 'documents' | 'resources' | 'other'
@@ -183,4 +193,137 @@ export interface NoticeSwitch {
 
 export interface NoticeSettings {
   switches: NoticeSwitch[]
+}
+
+export interface Student {
+  id: string
+  username: string
+  name: string
+  phone: string | null
+  fee_minor: number
+  currency: string
+  joined_on: string
+  note: string | null
+  claimed: boolean
+  code_live: boolean
+  archived: boolean
+}
+
+export interface SetupCode {
+  student: Student
+  setup_code: string
+  expires_at: string
+}
+
+export interface NewStudent {
+  name: string
+  username?: string
+  phone?: string | null
+  fee_minor: number
+  currency?: string
+  joined_on?: string
+  note?: string | null
+}
+
+export interface StudentEdit {
+  name?: string
+  phone?: string | null
+  fee_minor?: number
+  currency?: string
+  note?: string | null
+  archived?: boolean
+}
+
+export interface ClassPlan {
+  id: string
+  title: string
+  days: number[]
+  starts_at: string
+  minutes: number
+  zone: string
+  first_day: string
+  last_day: string | null
+  join_link?: string | null
+  everyone: boolean
+  students: string[]
+}
+
+export type ClassForm = Omit<ClassPlan, 'id' | 'everyone'>
+
+export type SittingState = 'upcoming' | 'soon' | 'live' | 'over' | 'cancelled'
+
+export interface Sitting {
+  id: string
+  class_id: string
+  title: string
+  starts_at: string
+  ends_at: string
+  state: SittingState
+  present?: number
+  expected?: number
+  attended: boolean
+  join_link?: string | null
+  can_join: boolean
+  cancelled: boolean
+}
+
+export interface Seat {
+  student_id: string
+  name: string
+  present: boolean
+  how: 'joined' | 'marked' | null
+  joined_at: string | null
+}
+
+export interface Meeting extends Sitting {
+  register?: Seat[]
+}
+
+export interface Material {
+  id: string
+  meeting_id: string
+  kind: 'note' | 'recording'
+  title: string
+  content_type: string
+  size_bytes: number
+  pieces: number
+  state: 'writing' | 'ready'
+  created_at: string
+  class_title?: string
+  held_at?: string
+}
+
+export type PayMethod = 'cash' | 'upi' | 'bank' | 'card' | 'other'
+export const payMethods: PayMethod[] = ['cash', 'upi', 'bank', 'card', 'other']
+
+export interface Payment {
+  id: string
+  student_id: string
+  amount_minor: number
+  currency: string
+  method: PayMethod
+  paid_on: string
+  for_month: string
+  note: string | null
+}
+
+export interface FeeLine {
+  student_id: string
+  name: string
+  fee_minor: number
+  currency: string
+  paid_minor: number
+  status: 'paid' | 'partial' | 'unpaid' | 'free'
+  payments: Payment[]
+}
+
+export interface FeeSheet {
+  month: string
+  lines: FeeLine[]
+  totals: { currency: string; due_minor: number; paid_minor: number }[]
+}
+
+export interface Received {
+  month: string
+  totals: Record<string, number>
 }
