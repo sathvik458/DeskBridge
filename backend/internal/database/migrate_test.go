@@ -213,3 +213,46 @@ func TestParseMigrationName(t *testing.T) {
 		})
 	}
 }
+
+// Migration 0012 rebuilds users and messages with foreign keys off. Afterwards they
+// must be back on for every connection, and the default accounts must have survived.
+func TestTheTableRebuildLeavesKeysOnAndAccountsIntact(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+
+	if err := Migrate(ctx, db, discardLogger()); err != nil {
+		t.Fatalf("Migrate() returned an unexpected error: %v", err)
+	}
+
+	var on int
+	if err := db.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&on); err != nil {
+		t.Fatalf("reading foreign_keys: %v", err)
+	}
+	if on != 1 {
+		t.Error("foreign keys were left off after the rebuild")
+	}
+
+	var role string
+	if err := db.QueryRowContext(ctx, "SELECT role FROM users WHERE id = 'default-supporter'").Scan(&role); err != nil {
+		t.Fatalf("reading the default tutor: %v", err)
+	}
+	if role != "tutor" {
+		t.Errorf("default-supporter role = %q, want tutor", role)
+	}
+}
+
+func TestTheRebuildMarkerIsRead(t *testing.T) {
+	all, err := loadMigrations()
+	if err != nil {
+		t.Fatalf("loadMigrations() returned an unexpected error: %v", err)
+	}
+
+	for _, m := range all {
+		if m.version == 12 && !m.keysOff {
+			t.Error("migration 12 rebuilds users but is not marked to run with foreign keys off")
+		}
+		if m.version == 1 && m.keysOff {
+			t.Error("migration 1 should run with foreign keys on")
+		}
+	}
+}

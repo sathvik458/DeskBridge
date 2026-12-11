@@ -23,10 +23,15 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     applied_at TEXT NOT NULL
 ) STRICT;`
 
+// Rebuilding a table others point at needs foreign keys off, or the drop cascades
+// into every child row. Such a file says so on its first line.
+const keysOffMarker = "-- deskbridge: foreign-keys-off"
+
 type migration struct {
 	version int
 	name    string
 	script  string
+	keysOff bool
 }
 
 // Migrate applies every migration that has not run yet, oldest first.
@@ -60,9 +65,27 @@ func Migrate(ctx context.Context, db *sql.DB, log *slog.Logger) error {
 	return nil
 }
 
-// The schema change and its bookkeeping row share one transaction so they cannot disagree.
-func apply(ctx context.Context, db *sql.DB, m migration) error {
-	tx, err := db.BeginTx(ctx, nil)
+// One pinned connection: foreign_keys is per connection and can't change inside a
+// transaction. The change and its version row commit together.
+func apply(ctx context.Context, db *sql.DB, m migration) (err error) {
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("migration %d: taking a connection: %w", m.version, err)
+	}
+	defer conn.Close()
+
+	if m.keysOff {
+		if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+			return fmt.Errorf("migration %d: turning foreign keys off: %w", m.version, err)
+		}
+		defer func() {
+			if _, back := conn.ExecContext(context.Background(), "PRAGMA foreign_keys = ON"); back != nil && err == nil {
+				err = fmt.Errorf("migration %d: turning foreign keys back on: %w", m.version, back)
+			}
+		}()
+	}
+
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("migration %d: starting transaction: %w", m.version, err)
 	}
@@ -70,6 +93,13 @@ func apply(ctx context.Context, db *sql.DB, m migration) error {
 
 	if _, err := tx.ExecContext(ctx, m.script); err != nil {
 		return fmt.Errorf("migration %d (%s): %w", m.version, m.name, err)
+	}
+
+	// With keys off nothing stopped a broken reference, so check before committing.
+	if m.keysOff {
+		if err := keysStillHold(ctx, tx); err != nil {
+			return fmt.Errorf("migration %d (%s): %w", m.version, m.name, err)
+		}
 	}
 
 	appliedAt := time.Now().UTC().Format(time.RFC3339)
@@ -84,6 +114,27 @@ func apply(ctx context.Context, db *sql.DB, m migration) error {
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("migration %d: committing: %w", m.version, err)
+	}
+
+	return nil
+}
+
+func keysStillHold(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return fmt.Errorf("checking foreign keys: %w", err)
+	}
+	defer rows.Close()
+
+	broken := 0
+	for rows.Next() {
+		broken++
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("checking foreign keys: %w", err)
+	}
+	if broken > 0 {
+		return fmt.Errorf("%d rows point at something that is no longer there", broken)
 	}
 
 	return nil
@@ -138,7 +189,13 @@ func loadMigrations() ([]migration, error) {
 			return nil, fmt.Errorf("reading %s: %w", entry.Name(), err)
 		}
 
-		migrations = append(migrations, migration{version, name, string(script)})
+		text := string(script)
+		migrations = append(migrations, migration{
+			version: version,
+			name:    name,
+			script:  text,
+			keysOff: strings.HasPrefix(text, keysOffMarker),
+		})
 	}
 
 	sort.Slice(migrations, func(i, j int) bool {
