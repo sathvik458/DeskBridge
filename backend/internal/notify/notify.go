@@ -31,6 +31,10 @@ var worth = []string{
 	live.ClassSoon,
 	live.ClassStarting,
 	live.MaterialAdded,
+	live.ClassworkSet,
+	live.ClassworkDue,
+	live.ClassworkMarked,
+	live.HandedIn,
 }
 
 func Worth() []string {
@@ -87,6 +91,19 @@ func Compose(kind string, body map[string]any) (Note, bool) {
 
 	case live.MaterialAdded:
 		return Note{Line: withName("New class material", body), Tag: kind}, true
+
+	case live.ClassworkSet:
+		return Note{Line: withName("New classwork", body), Tag: kind + ":" + text(body, "assessment_id")}, true
+
+	case live.ClassworkDue:
+		return Note{Line: withName("Due "+text(body, "when"), body), Tag: kind + ":" + text(body, "assessment_id")}, true
+
+	case live.ClassworkMarked:
+		return Note{Line: withName("Marked", body), Tag: kind + ":" + text(body, "assessment_id")}, true
+
+	// One notice per assessment that counts up, not one line per student.
+	case live.HandedIn:
+		return Note{Line: withName("Handed in", body), Tag: kind + ":" + text(body, "assessment_id")}, true
 	}
 
 	return Note{}, false

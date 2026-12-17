@@ -199,6 +199,7 @@ func (s *Server) handleSignIn(w http.ResponseWriter, r *http.Request) {
 
 	if !ok {
 		s.log.Warn("sign in refused", "username", c.Username, "remote", r.RemoteAddr)
+		s.watch.refused.Add(1, "reason", "password")
 		s.writeError(w, http.StatusUnauthorized, "that username and password do not match")
 		return
 	}
@@ -225,6 +226,7 @@ func (s *Server) letThrough(w http.ResponseWriter, r *http.Request, name string)
 			s.log.Warn("too many attempts", "username", name, "remote", host,
 				"retry_after", wait.String())
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())))
+			s.watch.refused.Add(1, "reason", "rate_limited")
 			s.writeError(w, http.StatusTooManyRequests, "too many attempts, wait a moment")
 			return false
 		}

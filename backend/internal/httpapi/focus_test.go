@@ -137,6 +137,8 @@ func newFocusServer(t *testing.T, data *fakeFocusStore) *Server {
 			Classes:   newFakeClassStore(),
 			Materials: newFakeMaterialStore(),
 			Payments:  newFakePaymentStore(),
+			Workspace: newFakeWorkspaceStore(),
+			Classwork: newFakeClassworkStore(),
 		}, newTestVault(t), live.NewFeed(log))
 	s.now = func() time.Time { return focusNow }
 
@@ -385,6 +387,8 @@ func TestStartingAnnouncesOnTheFeed(t *testing.T) {
 			Classes:   newFakeClassStore(),
 			Materials: newFakeMaterialStore(),
 			Payments:  newFakePaymentStore(),
+			Workspace: newFakeWorkspaceStore(),
+			Classwork: newFakeClassworkStore(),
 		}, newTestVault(t), feed)
 	s.now = func() time.Time { return focusNow }
 

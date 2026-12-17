@@ -61,6 +61,8 @@ func newTestServerWithAll(t *testing.T, startedAt time.Time, devices DeviceStore
 			Classes:   newFakeClassStore(),
 			Materials: newFakeMaterialStore(),
 			Payments:  newFakePaymentStore(),
+			Workspace: newFakeWorkspaceStore(),
+			Classwork: newFakeClassworkStore(),
 		}, newTestVault(t), live.NewFeed(log))
 }
 
@@ -86,6 +88,8 @@ func newTestServerWithFeed(t *testing.T, feed *live.Feed) *Server {
 			Classes:   newFakeClassStore(),
 			Materials: newFakeMaterialStore(),
 			Payments:  newFakePaymentStore(),
+			Workspace: newFakeWorkspaceStore(),
+			Classwork: newFakeClassworkStore(),
 		}, newTestVault(t), feed)
 }
 
@@ -122,6 +126,8 @@ func newAuthServer(t *testing.T, people UserStore, logins LoginStore) *Server {
 			Classes:   newFakeClassStore(),
 			Materials: newFakeMaterialStore(),
 			Payments:  newFakePaymentStore(),
+			Workspace: newFakeWorkspaceStore(),
+			Classwork: newFakeClassworkStore(),
 		}, newTestVault(t), live.NewFeed(log))
 }
 

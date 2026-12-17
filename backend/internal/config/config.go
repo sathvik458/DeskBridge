@@ -35,6 +35,7 @@ type Config struct {
 	FilesPath     string
 	WebPath       string
 	SecureCookies bool
+	MetricsToken  string
 }
 
 // Load reads configuration from the environment, applies defaults and validates.
@@ -71,6 +72,7 @@ func Load() (Config, error) {
 		FilesPath:     envString("DESKBRIDGE_FILES_PATH", defaultFilesPath),
 		WebPath:       envString("DESKBRIDGE_WEB_PATH", defaultWebPath),
 		SecureCookies: envBool("DESKBRIDGE_SECURE_COOKIES", defaultSecureCookies),
+		MetricsToken:  os.Getenv("DESKBRIDGE_METRICS_TOKEN"),
 	}
 
 	if err := cfg.validate(); err != nil {

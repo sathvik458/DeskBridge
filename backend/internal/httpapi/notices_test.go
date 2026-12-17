@@ -166,6 +166,8 @@ func newNoticeServer(t *testing.T, notices NoticeStore) *Server {
 			Classes:   newFakeClassStore(),
 			Materials: newFakeMaterialStore(),
 			Payments:  newFakePaymentStore(),
+			Workspace: newFakeWorkspaceStore(),
+			Classwork: newFakeClassworkStore(),
 		}, newTestVault(t), live.NewFeed(log))
 }
 

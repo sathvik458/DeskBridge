@@ -71,6 +71,17 @@ type codeOut struct {
 	Expires string     `json:"expires_at"`
 }
 
+// studentsOnly is for the few things only a student does, like sitting a test.
+func (s *Server) studentsOnly(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if userOf(r).Role != store.RoleStudent {
+			s.writeError(w, http.StatusForbidden, "only students do that")
+			return
+		}
+		next(w, r)
+	}
+}
+
 // tutorsOnly guards everything about the practice itself: the roster, the money,
 // the timetable. A student can see their own side of those, never the whole.
 func (s *Server) tutorsOnly(next http.HandlerFunc) http.HandlerFunc {

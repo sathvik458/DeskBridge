@@ -104,6 +104,8 @@ func newFileServer(t *testing.T, files FileStore, shelf *vault.Vault, feed *live
 			Classes:   newFakeClassStore(),
 			Materials: newFakeMaterialStore(),
 			Payments:  newFakePaymentStore(),
+			Workspace: newFakeWorkspaceStore(),
+			Classwork: newFakeClassworkStore(),
 		}, shelf, feed)
 }
 

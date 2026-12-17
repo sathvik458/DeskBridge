@@ -59,6 +59,10 @@ func cleanPlayable(contentType string) (string, bool) {
 // anything; HTML, SVG and the rest are handed over as a download instead.
 var inlineNotes = []string{"application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "text/plain"}
 
+func isInlineSafe(base string) bool {
+	return slices.Contains(inlineNotes, base)
+}
+
 type materialOut struct {
 	ID          string `json:"id"`
 	MeetingID   string `json:"meeting_id"`
@@ -374,7 +378,7 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	if mt.Kind == store.MaterialNote {
 		base, _, _ := strings.Cut(mt.ContentType, ";")
-		if slices.Contains(inlineNotes, base) {
+		if isInlineSafe(base) {
 			h.Set("Content-Disposition", inlineHeader(mt.Title))
 		} else {
 			h.Set("Content-Type", "application/octet-stream")

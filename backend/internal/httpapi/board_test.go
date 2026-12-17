@@ -115,6 +115,8 @@ func newBoardServer(t *testing.T, board BoardStore, feed *live.Feed) *Server {
 			Classes:   newFakeClassStore(),
 			Materials: newFakeMaterialStore(),
 			Payments:  newFakePaymentStore(),
+			Workspace: newFakeWorkspaceStore(),
+			Classwork: newFakeClassworkStore(),
 		}, newTestVault(t), feed)
 }
 

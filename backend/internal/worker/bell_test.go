@@ -169,3 +169,15 @@ func TestAbandonedRecordingsAreClosedNotLost(t *testing.T) {
 		t.Errorf("rings = %+v, want the class told about the saved recording", r.rings)
 	}
 }
+
+func TestChoresRunOnEveryTick(t *testing.T) {
+	ran := 0
+	b := newBell(&fakeBook{claimed: map[string]bool{}}, &fakeRinger{})
+	b.AlsoDo(func(context.Context, time.Time) { ran++ })
+
+	b.Tick(context.Background())
+	b.Tick(context.Background())
+	if ran != 2 {
+		t.Errorf("chore ran %d times, want 2", ran)
+	}
+}

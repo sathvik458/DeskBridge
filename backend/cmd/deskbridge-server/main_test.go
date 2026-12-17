@@ -75,7 +75,7 @@ func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
 			t.Errorf("%s is missing", name)
 		}
 	}
-	if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
-		t.Error("the page can still be framed")
+	if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "frame-ancestors 'self'") {
+		t.Error("other sites could frame the page")
 	}
 }

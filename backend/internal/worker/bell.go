@@ -38,6 +38,7 @@ const (
 // Bell is the class timetable's clock. It keeps two weeks of meetings written out
 // ahead, and rings everyone in a class five minutes before and again at the start.
 type Bell struct {
+	chores   []func(context.Context, time.Time)
 	book     classBook
 	ring     Ringer
 	log      *slog.Logger
@@ -48,6 +49,12 @@ type Bell struct {
 
 func NewBell(book classBook, ring Ringer, log *slog.Logger, every time.Duration) *Bell {
 	return &Bell{book: book, ring: ring, log: log, every: every, now: time.Now}
+}
+
+// AlsoDo adds a job to every tick, for modules with their own clock to watch,
+// like classwork deadlines.
+func (b *Bell) AlsoDo(chore func(context.Context, time.Time)) {
+	b.chores = append(b.chores, chore)
 }
 
 func (b *Bell) Run(ctx context.Context) {
@@ -82,6 +89,10 @@ func (b *Bell) Tick(ctx context.Context) {
 	}
 	for _, m := range soon {
 		b.ringOnce(ctx, m, "warned", live.ClassSoon)
+	}
+
+	for _, chore := range b.chores {
+		chore(ctx, now)
 	}
 
 	started, err := b.book.DueForOpening(ctx, now)

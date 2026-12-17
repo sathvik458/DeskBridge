@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,6 +22,7 @@ import (
 	"github.com/sathvik458/deskbridge/backend/internal/database"
 	"github.com/sathvik458/deskbridge/backend/internal/httpapi"
 	"github.com/sathvik458/deskbridge/backend/internal/live"
+	"github.com/sathvik458/deskbridge/backend/internal/metrics"
 	"github.com/sathvik458/deskbridge/backend/internal/store"
 	"github.com/sathvik458/deskbridge/backend/internal/vault"
 	"github.com/sathvik458/deskbridge/backend/internal/worker"
@@ -77,6 +79,7 @@ func run() error {
 		StartedAt:     startedAt,
 		AllowedOrigin: cfg.AllowedOrigin,
 		SecureCookies: cfg.SecureCookies,
+		MetricsToken:  cfg.MetricsToken,
 	}
 
 	api := httpapi.NewServer(log, settings,
@@ -96,7 +99,11 @@ func run() error {
 			Classes:   dataStore,
 			Materials: dataStore,
 			Payments:  dataStore,
+			Workspace: dataStore,
+			Classwork: dataStore,
 		}, shared, feed)
+
+	watchPool(api.Metrics(), db)
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
@@ -115,6 +122,7 @@ func run() error {
 	presence.AlsoSweep(dataStore, shared, api, dataStore)
 
 	bell := worker.NewBell(dataStore, api, log, 20*time.Second)
+	bell.AlsoDo(api.SweepClasswork)
 
 	var background sync.WaitGroup
 	background.Add(2)
@@ -197,21 +205,33 @@ func withFrontend(api http.Handler, dir string, log *slog.Logger) http.Handler {
 }
 
 // The page only ever talks to its own origin, Google Fonts aside. frame-ancestors
-// stops another site framing it and tricking a tutor into clicks.
+// lets the app frame its own PDFs but stops other sites framing it for clickjacking.
 const pagePolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
 	"font-src https://fonts.gstatic.com; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; " +
-	"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
 
 func secureHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", pagePolicy)
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("X-Frame-Options", "DENY")
+		h.Set("X-Frame-Options", "SAMEORIGIN")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(self), microphone=(self), display-capture=(self), geolocation=()")
 		next.ServeHTTP(w, r)
 	})
+}
+
+// watchPool exposes the database pool. SQLite has one writer, so a rising wait
+// count is the first sign the server needs more than one small machine.
+func watchPool(reg *metrics.Registry, db *sql.DB) {
+	stat := func(read func(sql.DBStats) float64) func() float64 {
+		return func() float64 { return read(db.Stats()) }
+	}
+	reg.Gauge("deskbridge_db_open_connections", "Connections open to the database.", stat(func(s sql.DBStats) float64 { return float64(s.OpenConnections) }))
+	reg.Gauge("deskbridge_db_in_use", "Connections busy with a query.", stat(func(s sql.DBStats) float64 { return float64(s.InUse) }))
+	reg.Gauge("deskbridge_db_waits_total", "Times a request had to wait for a free connection.", stat(func(s sql.DBStats) float64 { return float64(s.WaitCount) }))
+	reg.Gauge("deskbridge_db_wait_seconds_total", "Time spent waiting for a free connection.", stat(func(s sql.DBStats) float64 { return s.WaitDuration.Seconds() }))
 }
 
 func newLogger(level string) *slog.Logger {

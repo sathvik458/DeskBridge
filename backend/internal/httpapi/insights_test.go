@@ -78,6 +78,8 @@ func newInsightServer(t *testing.T, data *fakeInsightStore, at time.Time) *Serve
 			Classes:   newFakeClassStore(),
 			Materials: newFakeMaterialStore(),
 			Payments:  newFakePaymentStore(),
+			Workspace: newFakeWorkspaceStore(),
+			Classwork: newFakeClassworkStore(),
 		}, newTestVault(t), live.NewFeed(log))
 	s.now = func() time.Time { return at }
 

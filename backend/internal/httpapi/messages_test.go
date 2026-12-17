@@ -152,6 +152,8 @@ func newMessageServer(t *testing.T, messages MessageStore) *Server {
 			Classes:   newFakeClassStore(),
 			Materials: newFakeMaterialStore(),
 			Payments:  newFakePaymentStore(),
+			Workspace: newFakeWorkspaceStore(),
+			Classwork: newFakeClassworkStore(),
 		}, newTestVault(t), live.NewFeed(log))
 	s.now = func() time.Time { return fixedNow }
 

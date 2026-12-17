@@ -37,6 +37,8 @@ func TestRequestLoggingRecordsOutcome(t *testing.T) {
 			Classes:   newFakeClassStore(),
 			Materials: newFakeMaterialStore(),
 			Payments:  newFakePaymentStore(),
+			Workspace: newFakeWorkspaceStore(),
+			Classwork: newFakeClassworkStore(),
 		}, newTestVault(t), live.NewFeed(discardTestLogger()))
 
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
@@ -72,6 +74,8 @@ func TestStatusRecorderCapturesNon200(t *testing.T) {
 			Classes:   newFakeClassStore(),
 			Materials: newFakeMaterialStore(),
 			Payments:  newFakePaymentStore(),
+			Workspace: newFakeWorkspaceStore(),
+			Classwork: newFakeClassworkStore(),
 		}, newTestVault(t), live.NewFeed(discardTestLogger()))
 
 	req := httptest.NewRequest(http.MethodGet, "/nope", nil)
@@ -117,6 +121,8 @@ func TestPreflightIsAnsweredForTheAllowedOrigin(t *testing.T) {
 			Classes:   newFakeClassStore(),
 			Materials: newFakeMaterialStore(),
 			Payments:  newFakePaymentStore(),
+			Workspace: newFakeWorkspaceStore(),
+			Classwork: newFakeClassworkStore(),
 		}, newTestVault(t), live.NewFeed(discardTestLogger()))
 
 	req := signedIn(httptest.NewRequest(http.MethodOptions, "/api/devices", nil))
@@ -168,6 +174,8 @@ func TestOtherOriginsGetNoCORSHeaders(t *testing.T) {
 			Classes:   newFakeClassStore(),
 			Materials: newFakeMaterialStore(),
 			Payments:  newFakePaymentStore(),
+			Workspace: newFakeWorkspaceStore(),
+			Classwork: newFakeClassworkStore(),
 		}, newTestVault(t), live.NewFeed(discardTestLogger()))
 
 	req := signedIn(httptest.NewRequest(http.MethodGet, "/api/devices", nil))

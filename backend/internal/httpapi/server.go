@@ -10,6 +10,7 @@ import (
 
 	"github.com/sathvik458/deskbridge/backend/internal/limit"
 	"github.com/sathvik458/deskbridge/backend/internal/live"
+	"github.com/sathvik458/deskbridge/backend/internal/module"
 	"github.com/sathvik458/deskbridge/backend/internal/store"
 	"github.com/sathvik458/deskbridge/backend/internal/vault"
 )
@@ -151,6 +152,46 @@ type PaymentStore interface {
 	Received(ctx context.Context, tutorID, fromMonth string) ([]store.MonthTotal, error)
 }
 
+type WorkspaceStore interface {
+	ModuleSwitches(ctx context.Context) (map[string]bool, error)
+	SetModule(ctx context.Context, key string, on bool) error
+	Settings(ctx context.Context) (map[string]string, error)
+	SaveSettings(ctx context.Context, values map[string]string) error
+}
+
+type ClassworkStore interface {
+	CreateAssessment(ctx context.Context, a store.Assessment, qs []store.Question) (store.Assessment, error)
+	UpdateAssessment(ctx context.Context, a store.Assessment, qs []store.Question) (store.Assessment, error)
+	Publish(ctx context.Context, id string) (store.Assessment, error)
+	ArchiveAssessment(ctx context.Context, id string) error
+	ReleaseMarks(ctx context.Context, id string) error
+	SetPaper(ctx context.Context, id, path, name string) (*string, error)
+	Assessment(ctx context.Context, id string) (store.Assessment, error)
+	Questions(ctx context.Context, assessmentID string) ([]store.Question, error)
+	TutorClasswork(ctx context.Context, tutorID string) ([]store.Tally, error)
+	StudentClasswork(ctx context.Context, studentID string) ([]store.Work, error)
+	SetFor(ctx context.Context, assessmentID, studentID string) (bool, error)
+	Takers(ctx context.Context, assessmentID string) ([]store.User, error)
+	StartAttempt(ctx context.Context, a store.Attempt) (store.Attempt, error)
+	AttemptFor(ctx context.Context, assessmentID, studentID string) (store.Attempt, error)
+	AttemptByID(ctx context.Context, id string) (store.Attempt, error)
+	Attempts(ctx context.Context, assessmentID string) ([]store.Attempt, error)
+	SaveAnswer(ctx context.Context, a store.Answer) error
+	ReplaceFile(ctx context.Context, a store.Answer) (*string, error)
+	Answers(ctx context.Context, attemptID string) ([]store.Answer, error)
+	Submit(ctx context.Context, attemptID string, late, auto bool, marks map[string]*int) (store.Attempt, error)
+	Unsubmit(ctx context.Context, attemptID string) error
+	Grade(ctx context.Context, attemptID string, marks map[string]store.Given, feedback *string, finish bool) (store.Attempt, error)
+	Retake(ctx context.Context, attemptID string) error
+	LogEvent(ctx context.Context, attemptID, kind string) (int, error)
+	Events(ctx context.Context, attemptID string) ([]store.AttemptEvent, error)
+	OverdueTests(ctx context.Context, now time.Time) ([]store.Attempt, error)
+	DueWithin(ctx context.Context, now time.Time, within time.Duration, reminder string) ([]store.Assessment, error)
+	ClaimReminder(ctx context.Context, assessmentID, reminder string) (bool, error)
+	StillToHandIn(ctx context.Context, assessmentID string) ([]string, error)
+	WrittenAnswers(ctx context.Context, assessmentID string) ([]store.WrittenAnswer, error)
+}
+
 type BoardStore interface {
 	AddMark(ctx context.Context, mark store.Mark) (store.Mark, error)
 	MarksSince(ctx context.Context, since int64, limit int) ([]store.Mark, error)
@@ -179,6 +220,11 @@ type Server struct {
 	classes       ClassStore
 	materials     MaterialStore
 	payments      PaymentStore
+	workspace     WorkspaceStore
+	classwork     ClassworkStore
+	switches      switches
+	watch         *watch
+	metricsToken  string
 	recording     sync.Mutex
 	vault         *vault.Vault
 	secureCookies bool
@@ -207,9 +253,12 @@ type Stores struct {
 	Classes   ClassStore
 	Materials MaterialStore
 	Payments  PaymentStore
+	Workspace WorkspaceStore
+	Classwork ClassworkStore
 }
 
 type Settings struct {
+	MetricsToken  string
 	Version       string
 	StartedAt     time.Time
 	AllowedOrigin string
@@ -217,7 +266,7 @@ type Settings struct {
 }
 
 func NewServer(log *slog.Logger, set Settings, data Stores, shelf *vault.Vault, feed *live.Feed) *Server {
-	return &Server{
+	s := &Server{
 		log:           log,
 		version:       set.Version,
 		startedAt:     set.StartedAt,
@@ -236,6 +285,8 @@ func NewServer(log *slog.Logger, set Settings, data Stores, shelf *vault.Vault, 
 		classes:       data.Classes,
 		materials:     data.Materials,
 		payments:      data.Payments,
+		workspace:     data.Workspace,
+		classwork:     data.Classwork,
 		vault:         shelf,
 		secureCookies: set.SecureCookies,
 		// A person fumbling their own password gets a few tries; a script working
@@ -246,7 +297,10 @@ func NewServer(log *slog.Logger, set Settings, data Stores, shelf *vault.Vault, 
 		feed:          feed,
 		allowedOrigin: set.AllowedOrigin,
 		now:           func() time.Time { return time.Now().UTC() },
+		metricsToken:  set.MetricsToken,
 	}
+	s.setUpWatch()
+	return s
 }
 
 // SweepLimiters lets the background worker drop refilled buckets without this
@@ -259,6 +313,7 @@ func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /health", s.handleHealth)
+	mux.HandleFunc("GET /metrics", s.handleMetrics)
 	mux.HandleFunc("GET /api/status", s.handleStatus)
 
 	mux.HandleFunc("POST /api/auth/claim", s.handleClaim)
@@ -274,86 +329,124 @@ func (s *Server) Routes() http.Handler {
 
 	gated.HandleFunc("GET /api/auth/me", s.handleMe)
 	gated.HandleFunc("POST /api/auth/password", s.handleChangePassword)
+	gated.HandleFunc("GET /api/live", s.handleLiveStream)
 
-	gated.HandleFunc("POST /api/devices/register", s.handleRegisterDevice)
+	// The core every workspace has: people, messages, notices and devices.
+	gated.HandleFunc("GET /api/workspace", s.handleWorkspace)
+	gated.HandleFunc("PUT /api/workspace", s.tutorsOnly(s.handleRename))
+	gated.HandleFunc("PUT /api/workspace/modules/{key}", s.tutorsOnly(s.handleSwitchModule))
+
 	gated.HandleFunc("GET /api/students", s.tutorsOnly(s.handleRoster))
 	gated.HandleFunc("POST /api/students", s.tutorsOnly(s.handleAddStudent))
 	gated.HandleFunc("PATCH /api/students/{id}", s.tutorsOnly(s.handleEditStudent))
 	gated.HandleFunc("POST /api/students/{id}/code", s.tutorsOnly(s.handleNewCode))
 
+	gated.HandleFunc("POST /api/devices/register", s.handleRegisterDevice)
 	gated.HandleFunc("GET /api/devices", s.handleListDevices)
 	gated.HandleFunc("GET /api/devices/{id}", s.handleGetDevice)
 	gated.HandleFunc("POST /api/devices/{id}/heartbeat", s.handleDeviceHeartbeat)
-
-	gated.HandleFunc("POST /api/sessions", s.handleStartSession)
-	gated.HandleFunc("GET /api/sessions", s.handleListSessions)
-	gated.HandleFunc("GET /api/sessions/current", s.handleCurrentSession)
-	gated.HandleFunc("POST /api/sessions/{id}/pause", s.handlePauseSession)
-	gated.HandleFunc("POST /api/sessions/{id}/resume", s.handleResumeSession)
-	gated.HandleFunc("POST /api/sessions/{id}/end", s.handleEndSession)
-
-	gated.HandleFunc("GET /api/goals", s.handleListGoals)
-	gated.HandleFunc("POST /api/goals", s.handleCreateGoal)
-	gated.HandleFunc("PATCH /api/goals/{id}", s.handleUpdateGoal)
-	gated.HandleFunc("POST /api/goals/{id}/complete", s.handleCompleteGoal)
-	gated.HandleFunc("POST /api/goals/{id}/reopen", s.handleReopenGoal)
-	gated.HandleFunc("DELETE /api/goals/{id}", s.handleDeleteGoal)
 
 	gated.HandleFunc("GET /api/messages", s.handleListMessages)
 	gated.HandleFunc("GET /api/messages/unread", s.handleUnreadMessages)
 	gated.HandleFunc("POST /api/messages", s.handleCreateMessage)
 	gated.HandleFunc("POST /api/messages/read", s.handleMarkAllRead)
 	gated.HandleFunc("POST /api/messages/{id}/read", s.handleMarkMessageRead)
-	gated.HandleFunc("GET /api/classes", s.handleClasses)
-	gated.HandleFunc("POST /api/classes", s.tutorsOnly(s.handleAddClass))
-	gated.HandleFunc("PUT /api/classes/{id}", s.tutorsOnly(s.handleEditClass))
-	gated.HandleFunc("DELETE /api/classes/{id}", s.tutorsOnly(s.handleEndClass))
-	gated.HandleFunc("GET /api/meetings", s.handleMeetings)
-	gated.HandleFunc("GET /api/meetings/{id}", s.handleMeeting)
-	gated.HandleFunc("POST /api/meetings/{id}/join", s.handleJoinMeeting)
-	gated.HandleFunc("POST /api/meetings/{id}/attendance", s.tutorsOnly(s.handleMark))
-	gated.HandleFunc("POST /api/meetings/{id}/cancel", s.tutorsOnly(s.handleCancelMeeting))
-	gated.HandleFunc("GET /api/library", s.handleLibrary)
-	gated.HandleFunc("GET /api/meetings/{id}/materials", s.handleMeetingMaterials)
-	gated.HandleFunc("POST /api/meetings/{id}/materials", s.tutorsOnly(s.handleUploadMaterial))
-	gated.HandleFunc("POST /api/meetings/{id}/recordings", s.tutorsOnly(s.handleStartRecording))
-	gated.HandleFunc("PUT /api/materials/{id}/pieces/{n}", s.tutorsOnly(s.handlePiece))
-	gated.HandleFunc("POST /api/materials/{id}/finish", s.tutorsOnly(s.handleFinishRecording))
-	gated.HandleFunc("GET /api/materials/{id}/view", s.handleView)
-	gated.HandleFunc("DELETE /api/materials/{id}", s.tutorsOnly(s.handleDeleteMaterial))
-	gated.HandleFunc("GET /api/payments", s.tutorsOnly(s.handleMonth))
-	gated.HandleFunc("POST /api/payments", s.tutorsOnly(s.handleAddPayment))
-	gated.HandleFunc("DELETE /api/payments/{id}", s.tutorsOnly(s.handleDeletePayment))
-	gated.HandleFunc("GET /api/payments/received", s.tutorsOnly(s.handleReceived))
-	gated.HandleFunc("GET /api/payments/mine", s.handleMyPayments)
-	gated.HandleFunc("POST /api/messages/{id}/accept", s.tutorsOnly(s.handleAcceptTime))
 	gated.HandleFunc("GET /api/threads", s.tutorsOnly(s.handleThreads))
 	gated.HandleFunc("POST /api/announcements", s.tutorsOnly(s.handleAnnounce))
-
-	gated.HandleFunc("GET /api/files", s.handleListFiles)
-	gated.HandleFunc("POST /api/files", s.handleUploadFile)
-	gated.HandleFunc("GET /api/files/{id}/download", s.handleDownloadFile)
-	gated.HandleFunc("POST /api/files/{id}/verify", s.handleVerifyFile)
-	gated.HandleFunc("DELETE /api/files/{id}", s.handleDeleteFile)
-
-	gated.HandleFunc("GET /api/board/marks", s.handleBoardMarks)
-	gated.HandleFunc("POST /api/board/marks", s.handleDrawStroke)
-	gated.HandleFunc("DELETE /api/board/marks/{id}", s.handleEraseStroke)
-	gated.HandleFunc("POST /api/board/clear", s.tutorsOnly(s.handleClearBoard))
-
-	gated.HandleFunc("GET /api/insights", s.handleInsights)
-
-	gated.HandleFunc("POST /api/focus", s.handleStartFocus)
-	gated.HandleFunc("GET /api/focus/current", s.handleCurrentFocus)
-	gated.HandleFunc("POST /api/focus/{id}/finish", s.handleFinishFocus)
-	gated.HandleFunc("POST /api/focus/{id}/stop", s.handleStopFocus)
 
 	gated.HandleFunc("GET /api/notices", s.handleListNotices)
 	gated.HandleFunc("POST /api/notices/seen", s.handleMarkNoticesSeen)
 	gated.HandleFunc("GET /api/notices/settings", s.handleNoticeSettings)
 	gated.HandleFunc("PUT /api/notices/settings/{kind}", s.handleSetNoticeSwitch)
 
-	gated.HandleFunc("GET /api/live", s.handleLiveStream)
+	// Everything else belongs to a module the tutor can switch off.
+	classes := s.mount(gated, module.Classes)
+	classes("GET /api/classes", s.handleClasses)
+	classes("POST /api/classes", s.tutorsOnly(s.handleAddClass))
+	classes("PUT /api/classes/{id}", s.tutorsOnly(s.handleEditClass))
+	classes("DELETE /api/classes/{id}", s.tutorsOnly(s.handleEndClass))
+	classes("GET /api/meetings", s.handleMeetings)
+	classes("GET /api/meetings/{id}", s.handleMeeting)
+	classes("POST /api/meetings/{id}/join", s.handleJoinMeeting)
+	classes("POST /api/meetings/{id}/attendance", s.tutorsOnly(s.handleMark))
+	classes("POST /api/meetings/{id}/cancel", s.tutorsOnly(s.handleCancelMeeting))
+	classes("POST /api/messages/{id}/accept", s.tutorsOnly(s.handleAcceptTime))
 
-	return s.withRequestLogging(s.withCORS(mux))
+	library := s.mount(gated, module.Library)
+	library("GET /api/library", s.handleLibrary)
+	library("GET /api/meetings/{id}/materials", s.handleMeetingMaterials)
+	library("POST /api/meetings/{id}/materials", s.tutorsOnly(s.handleUploadMaterial))
+	library("POST /api/meetings/{id}/recordings", s.tutorsOnly(s.handleStartRecording))
+	library("PUT /api/materials/{id}/pieces/{n}", s.tutorsOnly(s.handlePiece))
+	library("POST /api/materials/{id}/finish", s.tutorsOnly(s.handleFinishRecording))
+	library("GET /api/materials/{id}/view", s.handleView)
+	library("DELETE /api/materials/{id}", s.tutorsOnly(s.handleDeleteMaterial))
+
+	work := s.mount(gated, module.Classwork)
+	work("GET /api/classwork", s.handleClasswork)
+	work("POST /api/classwork", s.tutorsOnly(s.handleAddAssessment))
+	work("GET /api/classwork/{id}", s.handleAssessment)
+	work("PUT /api/classwork/{id}", s.tutorsOnly(s.handleEditAssessment))
+	work("DELETE /api/classwork/{id}", s.tutorsOnly(s.handleArchiveAssessment))
+	work("POST /api/classwork/{id}/publish", s.tutorsOnly(s.handlePublish))
+	work("POST /api/classwork/{id}/duplicate", s.tutorsOnly(s.handleDuplicate))
+	work("POST /api/classwork/{id}/release", s.tutorsOnly(s.handleRelease))
+	work("PUT /api/classwork/{id}/paper", s.tutorsOnly(s.handlePaper))
+	work("GET /api/classwork/{id}/paper", s.handleViewPaper)
+	work("GET /api/classwork/{id}/results", s.tutorsOnly(s.handleResults))
+	work("POST /api/classwork/{id}/start", s.studentsOnly(s.handleStart))
+	work("GET /api/attempts/{id}", s.handleAttempt)
+	work("PUT /api/attempts/{id}/answers/{question}", s.studentsOnly(s.handleAnswer))
+	work("PUT /api/attempts/{id}/answers/{question}/file", s.studentsOnly(s.handleHandInFile))
+	work("GET /api/attempts/{id}/answers/{question}/file", s.handleAnswerFile)
+	work("POST /api/attempts/{id}/events", s.studentsOnly(s.handleEvent))
+	work("POST /api/attempts/{id}/submit", s.studentsOnly(s.handleSubmit))
+	work("POST /api/attempts/{id}/unsubmit", s.studentsOnly(s.handleUnsubmit))
+	work("POST /api/attempts/{id}/grade", s.tutorsOnly(s.handleGrade))
+	work("POST /api/attempts/{id}/retake", s.tutorsOnly(s.handleRetake))
+
+	checks := s.mount(gated, module.Integrity)
+	checks("GET /api/classwork/{id}/similar", s.tutorsOnly(s.handleSimilar))
+
+	fees := s.mount(gated, module.Fees)
+	fees("GET /api/payments", s.tutorsOnly(s.handleMonth))
+	fees("POST /api/payments", s.tutorsOnly(s.handleAddPayment))
+	fees("DELETE /api/payments/{id}", s.tutorsOnly(s.handleDeletePayment))
+	fees("GET /api/payments/received", s.tutorsOnly(s.handleReceived))
+	fees("GET /api/payments/mine", s.handleMyPayments)
+
+	files := s.mount(gated, module.Files)
+	files("GET /api/files", s.handleListFiles)
+	files("POST /api/files", s.handleUploadFile)
+	files("GET /api/files/{id}/download", s.handleDownloadFile)
+	files("POST /api/files/{id}/verify", s.handleVerifyFile)
+	files("DELETE /api/files/{id}", s.handleDeleteFile)
+
+	board := s.mount(gated, module.Board)
+	board("GET /api/board/marks", s.handleBoardMarks)
+	board("POST /api/board/marks", s.handleDrawStroke)
+	board("DELETE /api/board/marks/{id}", s.handleEraseStroke)
+	board("POST /api/board/clear", s.tutorsOnly(s.handleClearBoard))
+
+	study := s.mount(gated, module.Study)
+	study("POST /api/sessions", s.handleStartSession)
+	study("GET /api/sessions", s.handleListSessions)
+	study("GET /api/sessions/current", s.handleCurrentSession)
+	study("POST /api/sessions/{id}/pause", s.handlePauseSession)
+	study("POST /api/sessions/{id}/resume", s.handleResumeSession)
+	study("POST /api/sessions/{id}/end", s.handleEndSession)
+	study("GET /api/goals", s.handleListGoals)
+	study("POST /api/goals", s.handleCreateGoal)
+	study("PATCH /api/goals/{id}", s.handleUpdateGoal)
+	study("POST /api/goals/{id}/complete", s.handleCompleteGoal)
+	study("POST /api/goals/{id}/reopen", s.handleReopenGoal)
+	study("DELETE /api/goals/{id}", s.handleDeleteGoal)
+	study("GET /api/insights", s.handleInsights)
+	study("POST /api/focus", s.handleStartFocus)
+	study("GET /api/focus/current", s.handleCurrentFocus)
+	study("POST /api/focus/{id}/finish", s.handleFinishFocus)
+	study("POST /api/focus/{id}/stop", s.handleStopFocus)
+
+	s.watch.routes, s.watch.protected = mux, gated
+	return s.withRequestLogging(s.withMetrics(s.withCORS(mux)))
 }
