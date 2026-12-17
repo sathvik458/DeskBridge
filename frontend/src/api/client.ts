@@ -33,6 +33,13 @@ import type {
   Payment,
   FeeSheet,
   Received,
+  Workspace,
+  Work,
+  WorkForm,
+  Attempt,
+  GivenAnswer,
+  ResultRow,
+  SimilarPair,
 } from './types'
 
 const base = import.meta.env.VITE_API_BASE ?? ''
@@ -201,6 +208,49 @@ export const api = {
   received: (months = 12) => request<Received[]>(`/api/payments/received?months=${months}`),
   myPayments: () => request<Payment[]>('/api/payments/mine'),
 
+  workspace: () => request<Workspace>('/api/workspace'),
+  rename: (words: Partial<Workspace['words']>) =>
+    request<Workspace>('/api/workspace', { method: 'PUT', body: JSON.stringify(words) }),
+  switchModule: (key: string, on: boolean) =>
+    request<Workspace>(`/api/workspace/modules/${key}`, { method: 'PUT', body: JSON.stringify({ on }) }),
+
+  classwork: () => request<Work[]>('/api/classwork'),
+  work: (id: string) => request<Work>(`/api/classwork/${id}`),
+  // The zone lets the server write "due Mon 7 Sep, 18:00" in the tutor's own time.
+  addWork: (form: WorkForm) =>
+    request<Work>(`/api/classwork?zone=${encodeURIComponent(localZone())}`, { method: 'POST', body: JSON.stringify(form) }),
+  saveWork: (id: string, form: WorkForm) =>
+    request<Work>(`/api/classwork/${id}?zone=${encodeURIComponent(localZone())}`, { method: 'PUT', body: JSON.stringify(form) }),
+  publishWork: (id: string) =>
+    request<Work>(`/api/classwork/${id}/publish?zone=${encodeURIComponent(localZone())}`, { method: 'POST' }),
+  duplicateWork: (id: string) => request<Work>(`/api/classwork/${id}/duplicate`, { method: 'POST' }),
+  removeWork: (id: string) => request<void>(`/api/classwork/${id}`, { method: 'DELETE' }),
+  releaseMarks: (id: string) => request<void>(`/api/classwork/${id}/release`, { method: 'POST' }),
+  results: (id: string) => request<ResultRow[]>(`/api/classwork/${id}/results`),
+  paperURL: (id: string) => `${base}/api/classwork/${id}/paper`,
+  similar: (id: string) => request<SimilarPair[]>(`/api/classwork/${id}/similar`),
+
+  startWork: (id: string) => request<Attempt>(`/api/classwork/${id}/start`, { method: 'POST' }),
+  attempt: (id: string) => request<Attempt>(`/api/attempts/${id}`),
+  saveAnswer: (attempt: string, question: string, answer: { picked?: number[]; text?: string }) =>
+    request<void>(`/api/attempts/${attempt}/answers/${question}`, { method: 'PUT', body: JSON.stringify(answer) }),
+  answerFileURL: (attempt: string, question: string) => `${base}/api/attempts/${attempt}/answers/${question}/file`,
+  logEvent: (attempt: string, kind: string) =>
+    request<{ leaves: number; submitted: boolean }>(`/api/attempts/${attempt}/events`, {
+      method: 'POST',
+      body: JSON.stringify({ kind }),
+      keepalive: true,
+    }),
+  submitWork: (attempt: string) => request<Attempt>(`/api/attempts/${attempt}/submit`, { method: 'POST' }),
+  unsubmitWork: (attempt: string) => request<void>(`/api/attempts/${attempt}/unsubmit`, { method: 'POST' }),
+  grade: (
+    attempt: string,
+    marks: { question_id: string; points: number; note?: string | null }[],
+    feedback: string | null,
+    finish: boolean,
+  ) => request<Attempt>(`/api/attempts/${attempt}/grade`, { method: 'POST', body: JSON.stringify({ marks, feedback, finish }) }),
+  retake: (attempt: string) => request<void>(`/api/attempts/${attempt}/retake`, { method: 'POST' }),
+
   files: (category?: Shelf) =>
     request<SharedFile[]>(category ? `/api/files?category=${category}` : '/api/files'),
   deleteFile: (id: string) => request<void>(`/api/files/${id}`, { method: 'DELETE' }),
@@ -329,7 +379,7 @@ export function uploadMaterial(
   return sendForm<Material>(`/api/meetings/${meeting}/materials`, form, onProgress)
 }
 
-function sendForm<T>(path: string, form: FormData, onProgress: (fraction: number) => void) {
+function sendForm<T>(path: string, form: FormData, onProgress: (fraction: number) => void, method = 'POST') {
   const wire = new XMLHttpRequest()
 
   const done = new Promise<T>((resolve, reject) => {
@@ -352,7 +402,7 @@ function sendForm<T>(path: string, form: FormData, onProgress: (fraction: number
     wire.onerror = () => reject(new RequestFailed(0, 'the server could not be reached'))
     wire.onabort = () => reject(new RequestFailed(0, 'upload cancelled'))
 
-    wire.open('POST', base + path)
+    wire.open(method, base + path)
     wire.withCredentials = true
     wire.setRequestHeader(guardHeader, guard())
     wire.send(form)
@@ -360,3 +410,15 @@ function sendForm<T>(path: string, form: FormData, onProgress: (fraction: number
 
   return { done, abort: () => wire.abort() }
 }
+
+export function putFile<T>(path: string, file: File, onProgress: (fraction: number) => void) {
+  const form = new FormData()
+  form.append('file', file)
+  return sendForm<T>(path, form, onProgress, 'PUT')
+}
+
+export const uploadPaper = (id: string, file: File, onProgress: (f: number) => void) =>
+  putFile<Work>(`/api/classwork/${id}/paper`, file, onProgress)
+
+export const handInFile = (attempt: string, question: string, file: File, onProgress: (f: number) => void) =>
+  putFile<GivenAnswer>(`/api/attempts/${attempt}/answers/${question}/file`, file, onProgress)

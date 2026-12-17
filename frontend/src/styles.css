@@ -281,7 +281,7 @@ a { color: inherit; }
 
 /* ---------- fields ---------- */
 .field { display: grid; gap: 0.3rem; font-size: 0.8rem; color: var(--ink-2); }
-.field input, .field select, .field textarea, .composer textarea, input.well, select.well {
+.field input, .field select, .field textarea, .composer textarea, input.well, select.well, textarea.well {
   font: inherit; font-size: 0.95rem; color: var(--ink);
   width: 100%; padding: 0.55rem 0.7rem;
   border: 0; border-radius: 9px;

@@ -327,3 +327,127 @@ export interface Received {
   month: string
   totals: Record<string, number>
 }
+
+export interface WorkspaceModule {
+  key: string
+  name: string
+  about: string
+  on: boolean
+  needs: string[]
+}
+
+export interface Workspace {
+  words: { name: string; teacher: string; student: string }
+  modules: WorkspaceModule[]
+}
+
+export type QuestionKind = 'choice' | 'multi' | 'short' | 'long' | 'file'
+export type WorkKind = 'assignment' | 'test'
+export type ResultsPolicy = 'on_submit' | 'after_due' | 'manual'
+export type WorkStatus = 'assigned' | 'in_progress' | 'missing' | 'turned_in' | 'graded'
+
+export interface Question {
+  id: string
+  kind: QuestionKind
+  prompt: string
+  choices: string[]
+  correct?: number[]
+  accepted?: string[]
+  points: number
+}
+
+export interface GivenAnswer {
+  question_id: string
+  picked: number[] | null
+  text: string | null
+  file: string | null
+  file_size?: number
+  points?: number | null
+  note?: string | null
+}
+
+export interface Attempt {
+  id: string
+  student_id: string
+  student_name: string
+  started_at: string
+  deadline_at: string | null
+  submitted_at: string | null
+  late: boolean
+  auto: boolean
+  leaves: number
+  score: number | null
+  graded: boolean
+  feedback: string | null
+  server_time: string
+  answers?: GivenAnswer[]
+  events?: { kind: string; at: string }[]
+}
+
+export interface Work {
+  id: string
+  kind: WorkKind
+  state: 'draft' | 'published'
+  title: string
+  instructions: string
+  opens_at: string | null
+  due_at: string | null
+  late_until: string | null
+  closes_at: string | null
+  minutes: number
+  everyone: boolean
+  students?: string[]
+  shuffle: boolean
+  results: ResultsPolicy
+  max_leaves: number
+  paper: string | null
+  released: boolean
+  points: number
+  questions?: Question[]
+  assigned?: number
+  submitted?: number
+  to_mark?: number
+  status?: WorkStatus
+  attempt?: Attempt
+}
+
+export interface QuestionDraft {
+  kind: QuestionKind
+  prompt: string
+  choices: string[]
+  correct: number[]
+  accepted: string[]
+  points: number
+}
+
+export interface WorkForm {
+  kind: WorkKind
+  title: string
+  instructions: string
+  opens_at: string | null
+  due_at: string | null
+  late_until: string | null
+  minutes: number
+  students: string[]
+  shuffle: boolean
+  results: ResultsPolicy
+  max_leaves: number
+  questions?: QuestionDraft[]
+}
+
+export interface ResultRow {
+  student_id: string
+  name: string
+  status: WorkStatus
+  attempt: Attempt | null
+}
+
+export interface SimilarPair {
+  question_id: string
+  question: number
+  a: { id: string; name: string }
+  b: { id: string; name: string }
+  score: number
+  jaccard: number
+  shared: string
+}
