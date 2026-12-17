@@ -1,150 +1,99 @@
 # Deskbridge
 
-**Be there for a student, from anywhere.**
+[![ci](https://github.com/sathvik458/DeskBridge/actions/workflows/ci.yml/badge.svg)](https://github.com/sathvik458/DeskBridge/actions/workflows/ci.yml)
 
-Deskbridge is a private study space you run on your own hardware. See the desk, keep
-time, set goals, answer questions, and work through a problem together — without
-either person leaving home.
+**A teaching desk for online tutors.** One tutor, many students: classes, reminders,
+attendance, recordings, homework, tests and fees in one place, on one small server.
 
-It is built for anyone supporting a student at a distance:
+Most tutors run on WhatsApp, a Meet link and a notebook of who paid. Deskbridge keeps
+the parts that work (the tutor's own Meet or Zoom link) and replaces the notebook.
 
-- **Parents working away from home** — stay part of your child's study routine across
-  a time zone.
-- **Relatives helping out** — an aunt, uncle or older sibling who is good at maths and
-  lives somewhere else.
-- **Tuition teachers with remote students** — run structured sessions, set homework,
-  track hours, and keep a record per student.
-
-## What it does
+## What a tutor gets
 
 | | |
 |---|---|
-| **Desk view** | An old phone becomes the study-desk camera |
-| **Study sessions** | Start, pause, resume and end — timed by the server, not the browser |
-| **Daily goals** | Subject, topic, target minutes, and progress through the day |
-| **Messages** | Ordinary messages, and help requests the student raises themselves |
-| **Shared whiteboard** | Draw a diagram at one end, it appears at the other |
-| **Files** | Worksheets, notes, photographs of homework |
-| **Focus mode** | Pomodoro cycles kept in sync on both screens |
-| **Statistics** | Hours by subject, by day, by week |
+| **Roster** | Add a student with a fee; they join with a one-time setup code. No signup page. |
+| **Classes** | Weekly plans or one-offs, DST-correct, with reminders 5 minutes before and at the start |
+| **Attendance** | Counted when a student presses Join; the tutor can correct it by hand |
+| **Recordings and notes** | Recorded in the browser or uploaded, shared with students who missed class |
+| **Classwork** | Assignments with a due date, timed tests in a locked-down test mode, MCQ, written or PDF answers, auto-marking |
+| **Answer checks** | Flags written answers that share too much wording (optional module) |
+| **Messages** | One thread per student; students can ask for a class timing and the tutor books it in one click |
+| **Fees** | Monthly fee per student, record who paid and how, monthly totals |
+| **Study tools** | Sessions, daily goals, focus timer, shared whiteboard, files, insights |
 
-## What it is not
+Every feature group is a **module** the workspace can switch off, so the same server
+can serve a tuition centre, a coaching class or a single teacher without clutter.
 
-Deskbridge is **not monitoring software**. There is no attention scoring, no face or
-emotion detection, no hidden recording, and no report on a person's behaviour. The
-camera shows a desk, and it says so loudly whenever it is on. Help is *asked for* by
-the student, never extracted.
+## Engineering highlights
 
-The design rule: both people should be comfortable with every screen. If a screen
-would feel uncomfortable to the student looking over the supporter's shoulder, it is
-wrong.
+- **One Go binary, one SQLite file, one dependency.** The driver is pure Go, so the
+  server cross-compiles to Linux, macOS and Windows with no C toolchain.
+- **Correct under concurrency.** Test hand-ins, reminder bells and setup codes are
+  compare-and-set updates, so a double click or a second server can't act twice.
+- **Live without fragility.** Server-sent events carry a nudge, not data; if the stream
+  drops, clients re-fetch and nothing is lost.
+- **Near-copy detection.** Shingled answers compared by containment, switching to
+  MinHash + LSH for large classes: 2,000 answers in 69 ms instead of 1.92 s
+  (measured benchmark, `internal/similar`).
+- **Observable.** A Prometheus `/metrics` endpoint (route latency, sign-in refusals,
+  database pool waits), alert rules in `ops/monitoring`, and a load tool in
+  `cmd/deskbridge-load`.
+- **Security reviewed.** Hashed setup codes, rate-limited sign-in, CSRF protection,
+  per-student scoping in SQL, strict security headers.
+- **Tested.** 560+ Go tests run with the race detector on every push, plus frontend
+  unit tests.
 
-## Yours, on your own hardware
+## Run it
 
-Deskbridge runs on a computer you already own — an old laptop or desktop is plenty.
-Nothing is stored on anyone else's servers. Study records, photographs and messages
-stay on your machine, and the two ends connect over a private network rather than the
-open internet.
-
-Runs on Windows, macOS and Linux.
-
-## How it works
-
-One authoritative Go server owns all state. Every other device is a thin client that
-asks the server. The system splits into three planes:
-
-- **Control plane** — a REST API backed by SQLite. The source of truth.
-- **Real-time plane** — a server-sent event stream for timers, messages, drawing and
-  device status. Deliberately disposable: events carry a nudge rather than data, so if
-  the stream drops, clients re-fetch over REST and nothing is lost.
-- **Media plane** — the camera, kept separate so a camera failure cannot take down
-  sessions or messaging.
-
-The server is expected to run on old, unreliable hardware, so restart and recovery are
-part of the design rather than an afterthought. A study session survives a reboot
-mid-session; devices are presumed offline after a heartbeat silence rather than
-assumed present.
-
-## Stack
-
-Go and SQLite on the server, React on the dashboard. Python is used only for camera
-work, and C++ only where a systems-level reason exists. Dependencies are kept
-deliberately few — the server has exactly one.
-
-## Status
-
-In active development, built phase by phase.
-
-**Working:** everything in the table above except the desk camera — study sessions,
-daily goals, messages and help requests, file sharing, the shared whiteboard, the
-focus timer, study statistics, and the live event stream behind them. Accounts and
-sign-in, with rate limiting and CSRF protection on top.
-
-**Next:** the desk camera, and notifications when a timer runs out.
-
-## Running the server
-
-Requires Go 1.25 or newer. The SQLite driver's dependencies need 1.25, and passwords
-are hashed with `crypto/pbkdf2`, which joined the standard library in 1.24.
+Requires Go 1.25+ and Node 22+.
 
 ```
-cd backend
-go run ./cmd/deskbridge-server
+cd frontend && npm ci && npm run build
+cd ../backend && go run ./cmd/deskbridge-server
 ```
 
-Then:
+Open http://localhost:8080. On a fresh server, the `tutor` account picks its password
+on the sign-in page; students are added from inside the app.
 
-```
-curl http://localhost:8080/health
-curl http://localhost:8080/api/status
-```
+Or download a build from [Releases](https://github.com/sathvik458/DeskBridge/releases),
+unpack it, and run `DESKBRIDGE_WEB_PATH=web ./deskbridge-server`.
 
-Configuration is read from the environment:
+### Configuration
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `DESKBRIDGE_ADDR` | `localhost:8080` | Address the server binds to |
-| `DESKBRIDGE_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `DESKBRIDGE_DB_PATH` | `deskbridge.db` | SQLite file |
+| `DESKBRIDGE_FILES_PATH` | `data/files` | Uploaded files and recordings |
+| `DESKBRIDGE_WEB_PATH` | `../frontend/dist` | Built frontend |
+| `DESKBRIDGE_ALLOWED_ORIGIN` | `http://localhost:5173` | The one origin allowed to call the API |
+| `DESKBRIDGE_SECURE_COOKIES` | `false` | Set on any deployment served over HTTPS |
+| `DESKBRIDGE_METRICS_TOKEN` | unset | Bearer token for `/metrics`; unset means local requests only |
+| `DESKBRIDGE_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `DESKBRIDGE_SHUTDOWN_GRACE` | `10s` | How long in-flight requests may finish |
 | `DESKBRIDGE_BUSY_TIMEOUT` | `5s` | How long to wait for a database write lock |
-| `DESKBRIDGE_DEVICE_TIMEOUT` | `90s` | Silence after which a device is presumed offline |
-| `DESKBRIDGE_SWEEP_INTERVAL` | `30s` | How often presence is checked |
-| `DESKBRIDGE_ALLOWED_ORIGIN` | `http://localhost:5173` | The one origin allowed to call the API |
-| `DESKBRIDGE_FILES_PATH` | `data/files` | Where uploaded files are kept |
-| `DESKBRIDGE_SECURE_COOKIES` | `false` | Set on any deployment serving over HTTPS |
-
-## First run
-
-Nothing ships with a password. Two accounts are created empty — `student` and
-`supporter` — and the first person to reach the server picks the password for each.
-
-Open the dashboard, choose **first time on this server**, and set one. An account
-nobody has claimed cannot be signed into at all, so a default credential never exists
-to be guessed.
 
 ## Tests
 
 ```
-cd backend
-go test ./...
-go test -race ./...
-```
-
-```
-cd frontend
-npm test
+cd backend && go test -race ./...
+cd frontend && npm test
 ```
 
 ## Layout
 
 ```
-backend/     Go server — API, database, storage, background workers
-frontend/    React dashboard
+backend/    Go server: API, store, migrations, workers, metrics
+frontend/   React + TypeScript app
+ops/        Prometheus config and alert rules
+.github/    CI and release workflows
 ```
 
-The server has exactly one third-party dependency: a pure-Go SQLite driver, chosen so
-the binary cross-compiles without a C toolchain.
+## Status
+
+In active development. Next: an Android app (Kotlin, Jetpack Compose) with push
+reminders and a pinned test mode.
 
 ## License
 
