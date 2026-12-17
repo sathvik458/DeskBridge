@@ -1,0 +1,15 @@
+# Scrape one Deskbridge server. On the same machine no token is needed; from
+# anywhere else set DESKBRIDGE_METRICS_TOKEN on the server and the same value here.
+global:
+  scrape_interval: 30s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: deskbridge
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["localhost:8080"]
+    # authorization:
+    #   credentials: change-me

@@ -1,0 +1,34 @@
+groups:
+  - name: deskbridge
+    rules:
+      - alert: DeskbridgeDown
+        expr: up{job="deskbridge"} == 0
+        for: 2m
+        annotations:
+          summary: The server has not answered a scrape for two minutes.
+
+      - alert: SlowRequests
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(deskbridge_http_request_seconds_bucket[5m]))) > 0.5
+        for: 10m
+        annotations:
+          summary: 95% of requests are taking longer than half a second.
+
+      - alert: ServerErrors
+        expr: |
+          sum(rate(deskbridge_http_requests_total{code=~"5.."}[5m]))
+            / sum(rate(deskbridge_http_requests_total[5m])) > 0.02
+        for: 5m
+        annotations:
+          summary: More than 2% of requests are failing on the server.
+
+      - alert: PasswordGuessing
+        expr: increase(deskbridge_signins_refused_total[10m]) > 50
+        annotations:
+          summary: Over 50 refused sign-ins in ten minutes; someone may be guessing passwords.
+
+      - alert: DatabaseQueueing
+        expr: rate(deskbridge_db_waits_total[5m]) > 1
+        for: 10m
+        annotations:
+          summary: Requests keep waiting for a database connection; the single writer is the bottleneck.
