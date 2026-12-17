@@ -1,0 +1,85 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: frontend/dist
+
+  build:
+    needs: web
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: darwin, goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: backend/go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: pack/web
+
+      # the sqlite driver is pure Go, so no C toolchain is needed to cross-compile
+      - name: build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          ext=""; [ "$GOOS" = windows ] && ext=".exe"
+          cd backend
+          go build -trimpath -ldflags "-s -w" -o "../pack/deskbridge-server$ext" ./cmd/deskbridge-server
+
+      - name: pack
+        run: |
+          name="deskbridge-${GITHUB_REF_NAME}-${{ matrix.goos }}-${{ matrix.goarch }}"
+          cp README.md LICENSE pack/
+          mv pack "$name"
+          if [ "${{ matrix.goos }}" = windows ]; then zip -qr "$name.zip" "$name"; else tar czf "$name.tar.gz" "$name"; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pack-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: deskbridge-*.*
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pack-*
+          merge-multiple: true
+      - run: sha256sum deskbridge-* > SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            deskbridge-*
+            SHA256SUMS
+          generate_release_notes: true
