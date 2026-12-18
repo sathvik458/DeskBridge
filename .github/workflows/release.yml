@@ -40,7 +40,7 @@ jobs:
         with:
           go-version: '1.26.x'
           cache-dependency-path: backend/go.sum
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: web
           path: pack/web
@@ -72,7 +72,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: pack-*
           merge-multiple: true
