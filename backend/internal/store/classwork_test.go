@@ -136,6 +136,15 @@ func TestUnsubmitClearsTheMachineMarks(t *testing.T) {
 	if len(answers) != 0 {
 		t.Errorf("answers = %+v, want the empty placeholders gone", answers)
 	}
+
+	two := 2
+	s.Submit(ctx, at.ID, false, false, map[string]*int{"q1": &two, "q2": nil})
+	if _, err := s.Grade(ctx, at.ID, map[string]Given{"q2": {Points: 3}}, nil, true); err != nil {
+		t.Fatalf("Grade() returned: %v", err)
+	}
+	if err := s.Unsubmit(ctx, at.ID); !errors.Is(err, ErrHandedIn) {
+		t.Errorf("unsubmit after the tutor marked it: %v", err)
+	}
 }
 
 func TestLeavingIsCountedUntilHandIn(t *testing.T) {

@@ -20,6 +20,7 @@ type fakeClassworkStore struct {
 	events    map[string][]store.AttemptEvent
 	takers    []store.User
 	claimed   map[string]bool
+	marked    map[string]bool
 	now       func() time.Time
 }
 
@@ -27,7 +28,7 @@ func newFakeClassworkStore() *fakeClassworkStore {
 	return &fakeClassworkStore{
 		items: map[string]store.Assessment{}, questions: map[string][]store.Question{},
 		attempts: map[string]store.Attempt{}, answers: map[string]map[string]store.Answer{},
-		events: map[string][]store.AttemptEvent{}, claimed: map[string]bool{},
+		events: map[string][]store.AttemptEvent{}, claimed: map[string]bool{}, marked: map[string]bool{},
 		takers: []store.User{{ID: studentID, DisplayName: "Student", Role: store.RoleStudent}},
 		now:    func() time.Time { return fixedNow },
 	}
@@ -305,10 +306,10 @@ func (f *fakeClassworkStore) Unsubmit(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	t := f.attempts[id]
-	if t.SubmittedAt == nil || t.GradedAt != nil {
+	if t.SubmittedAt == nil || f.marked[id] {
 		return store.ErrHandedIn
 	}
-	t.SubmittedAt, t.Score, t.Late = nil, nil, false
+	t.SubmittedAt, t.Score, t.GradedAt, t.Late = nil, nil, nil, false
 	f.attempts[id] = t
 	for qid, a := range f.answers[id] {
 		a.Points = nil
@@ -338,6 +339,10 @@ func (f *fakeClassworkStore) Grade(_ context.Context, id string, marks map[strin
 			}
 		}
 		t = f.settle(t)
+		f.marked[id] = true
+	} else {
+		t.Score, t.GradedAt = nil, nil
+		delete(f.marked, id)
 	}
 	f.attempts[id] = t
 	return t, nil

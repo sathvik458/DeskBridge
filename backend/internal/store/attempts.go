@@ -253,7 +253,7 @@ func settle(ctx context.Context, tx *sql.Tx, attemptID, now string) error {
 	return nil
 }
 
-// Unsubmit is Google Classroom's "unsubmit": allowed until it is marked, for
+// Unsubmit is Google Classroom's "unsubmit": allowed until the tutor marks it, for
 // assignments only, and it clears the machine's marks so they are redone.
 func (s *Store) Unsubmit(ctx context.Context, attemptID string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -264,7 +264,7 @@ func (s *Store) Unsubmit(ctx context.Context, attemptID string) error {
 
 	res, err := tx.ExecContext(ctx, `
 		UPDATE attempts SET submitted_at = NULL, late = 0, score = NULL, graded_at = NULL
-		WHERE id = ? AND submitted_at IS NOT NULL AND graded_at IS NULL`, attemptID)
+		WHERE id = ? AND submitted_at IS NOT NULL AND tutor_marked = 0`, attemptID)
 	if err != nil {
 		return fmt.Errorf("unsubmitting: %w", err)
 	}
@@ -318,7 +318,10 @@ func (s *Store) Grade(ctx context.Context, attemptID string, marks map[string]Gi
 		if err := settle(ctx, tx, attemptID, now); err != nil {
 			return Attempt{}, err
 		}
-	} else if _, err := tx.ExecContext(ctx, "UPDATE attempts SET graded_at = NULL, score = NULL WHERE id = ?", attemptID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE attempts SET tutor_marked = 1 WHERE id = ?", attemptID); err != nil {
+			return Attempt{}, fmt.Errorf("marking: %w", err)
+		}
+	} else if _, err := tx.ExecContext(ctx, "UPDATE attempts SET graded_at = NULL, score = NULL, tutor_marked = 0 WHERE id = ?", attemptID); err != nil {
 		return Attempt{}, fmt.Errorf("marking: %w", err)
 	}
 
