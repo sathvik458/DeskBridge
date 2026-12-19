@@ -3,12 +3,22 @@ updates:
   - package-ecosystem: gomod
     directory: /backend
     schedule: { interval: monthly }
+
+  # one PR a month for the frontend; react and react-dom always move together
   - package-ecosystem: npm
     directory: /frontend
     schedule: { interval: monthly }
     groups:
-      dev:
-        dependency-type: development
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+      tooling:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    open-pull-requests-limit: 3
+
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
+    groups:
+      actions:
+        patterns: ["*"]
